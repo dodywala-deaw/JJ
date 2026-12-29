@@ -23,9 +23,11 @@ interface JwkKey extends JsonWebKey {
 }
 
 const DEFAULT_ADMIN_EMAILS = ['dody.wala@gmail.com'];
+const DEFAULT_FROM_EMAIL = 'JoyfulJourneys <bookings@joyfuljourneys.deawdigital.com>';
 const CONFIRMATION_RE = /^JJ-[0-9]{8}-[A-Z0-9]{4}$/;
 const DATE_RE = /^[0-9]{4}-[0-9]{2}-[0-9]{2}$/;
 const EMAIL_RE = /^[^\s@]+@[^\s@]+\.[^\s@]+$/;
+const NAMED_FROM_RE = /^([^<>]+?)\s*<([^\s<>@]+@[^\s<>@]+\.[^\s<>@]+)>$/;
 const FIREBASE_PROJECT_ID = 'serene-axe-fvc14';
 const FIREBASE_JWKS_URL =
   'https://www.googleapis.com/service_accounts/v1/jwk/securetoken@system.gserviceaccount.com';
@@ -48,6 +50,53 @@ function jsonResponse(body: Record<string, unknown>, status = 200): Response {
     status,
     headers: { 'Content-Type': 'application/json' },
   });
+}
+
+function normalizeFromEmail(raw?: string): string {
+  if (!raw) return DEFAULT_FROM_EMAIL;
+
+  let cleaned = raw
+    .trim()
+    .replace(/&lt;/gi, '<')
+    .replace(/&gt;/gi, '>')
+    .replace(/[\u201C\u201D]/g, '"')
+    .replace(/[\u2018\u2019]/g, "'");
+
+  // Strip wrapping quotes, backticks, or markdown bold copied from docs/dashboard
+  cleaned = cleaned.replace(/^[`"'*]+|[`"'*]+$/g, '').trim();
+
+  if (!cleaned) return DEFAULT_FROM_EMAIL;
+
+  // Already plain email@example.com
+  if (EMAIL_RE.test(cleaned)) {
+    return cleaned.toLowerCase();
+  }
+
+  // Standard "Display Name <email@example.com>"
+  const namedMatch = cleaned.match(NAMED_FROM_RE);
+  if (namedMatch) {
+    const displayName = namedMatch[1].replace(/[`"'*]/g, '').trim();
+    const email = namedMatch[2].trim().toLowerCase();
+    if (EMAIL_RE.test(email)) {
+      return displayName ? `${displayName} <${email}>` : email;
+    }
+  }
+
+  // Recover if angle brackets were dropped or mangled (e.g. "JoyfulJourneys bookings@domain.com")
+  const embeddedEmail = cleaned.match(/([^\s<>@"'`*,;]+@[^\s<>@"'`*,;]+\.[^\s<>@"'`*,;]+)/);
+  if (embeddedEmail) {
+    const email = embeddedEmail[1].trim().toLowerCase();
+    if (EMAIL_RE.test(email)) {
+      const displayName = cleaned
+        .replace(embeddedEmail[0], '')
+        .replace(/[<>`"'*]/g, '')
+        .trim();
+      return displayName ? `${displayName} <${email}>` : email;
+    }
+  }
+
+  console.error('Invalid BOOKING_FROM_EMAIL format, falling back to default:', raw);
+  return DEFAULT_FROM_EMAIL;
 }
 
 function isValidPayload(data: unknown): data is BookingEmailRequest {
@@ -386,8 +435,7 @@ export async function onRequestPost(context: {
 
   const guestEmail = body.guestEmail.trim().toLowerCase();
   const ccAdmins = Array.from(new Set(configuredAdmins)).filter((e) => e !== guestEmail);
-  const fromEmail =
-    env.BOOKING_FROM_EMAIL?.trim() || 'JoyfulJourneys <bookings@joyfuljourneys.deawdigital.com>';
+  const fromEmail = normalizeFromEmail(env.BOOKING_FROM_EMAIL);
 
   const durationText =
     body.itemType === 'tour'
@@ -498,9 +546,12 @@ export async function onRequestPost(context: {
       );
 
       const isTestSender = fromEmail.toLowerCase().includes('onboarding@resend.dev');
+      const isInvalidFrom = providerMessage.toLowerCase().includes('invalid `from`');
       const hint =
         isTestSender && (resendRes.status === 403 || resendRes.status === 422)
           ? ' (Verify a domain in Resend and update BOOKING_FROM_EMAIL so guests and admins can receive emails.)'
+          : isInvalidFrom
+          ? ` (Received sender: ${fromEmail})`
           : '';
 
       const responseStatus =
