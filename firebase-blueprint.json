@@ -1,0 +1,183 @@
+{
+  "entities": {
+    "Stay": {
+      "title": "Stay",
+      "description": "Bookable hostel bed pod, private room, or family suite at JoyfulJourneys Ubud.",
+      "type": "object",
+      "properties": {
+        "id": { "type": "string", "maxLength": 64, "pattern": "^[a-zA-Z0-9_\\-]+$" },
+        "title": { "type": "string", "maxLength": 120 },
+        "subtitle": { "type": "string", "maxLength": 200 },
+        "description": { "type": "string", "maxLength": 600 },
+        "roomType": { "type": "string", "enum": ["dorm", "private", "family"] },
+        "pricePerNight": { "type": "number" },
+        "capacity": { "type": "number" },
+        "availableUnits": { "type": "number" },
+        "totalUnits": { "type": "number" },
+        "imageKey": { "type": "string", "maxLength": 64 },
+        "highlights": { "type": "string", "maxLength": 240 },
+        "lastBookingId": { "type": "string", "maxLength": 64, "pattern": "^[a-zA-Z0-9_\\-]+$" },
+        "updatedAt": { "type": "string", "format": "date-time" }
+      },
+      "required": ["id", "title", "subtitle", "description", "roomType", "pricePerNight", "capacity", "availableUnits", "totalUnits", "imageKey", "highlights", "updatedAt"]
+    },
+    "Tour": {
+      "title": "Tour",
+      "description": "Guided Ubud local excursion with real-time spot availability, difficulty, and duration.",
+      "type": "object",
+      "properties": {
+        "id": { "type": "string", "maxLength": 64, "pattern": "^[a-zA-Z0-9_\\-]+$" },
+        "title": { "type": "string", "maxLength": 120 },
+        "summary": { "type": "string", "maxLength": 500 },
+        "difficulty": { "type": "string", "enum": ["easy", "moderate", "challenging"] },
+        "durationCategory": { "type": "string", "enum": ["half-day", "full-day", "sunrise"] },
+        "durationHours": { "type": "number" },
+        "departureTime": { "type": "string", "maxLength": 40 },
+        "priceUsd": { "type": "number" },
+        "spotsLeft": { "type": "number" },
+        "maxSpots": { "type": "number" },
+        "meetingPoint": { "type": "string", "maxLength": 140 },
+        "ageGuide": { "type": "string", "maxLength": 80 },
+        "imageKey": { "type": "string", "maxLength": 64 },
+        "lastBookingId": { "type": "string", "maxLength": 64, "pattern": "^[a-zA-Z0-9_\\-]+$" },
+        "updatedAt": { "type": "string", "format": "date-time" }
+      },
+      "required": ["id", "title", "summary", "difficulty", "durationCategory", "durationHours", "departureTime", "priceUsd", "spotsLeft", "maxSpots", "meetingPoint", "ageGuide", "imageKey", "updatedAt"]
+    },
+    "Scooter": {
+      "title": "Scooter",
+      "description": "Rental scooter model with real-time unit availability at JoyfulJourneys.",
+      "type": "object",
+      "properties": {
+        "id": { "type": "string", "maxLength": 64, "pattern": "^[a-zA-Z0-9_\\-]+$" },
+        "model": { "type": "string", "maxLength": 100 },
+        "engineCc": { "type": "number" },
+        "transmission": { "type": "string", "maxLength": 40 },
+        "dailyRateUsd": { "type": "number" },
+        "availableUnits": { "type": "number" },
+        "totalUnits": { "type": "number" },
+        "includes": { "type": "string", "maxLength": 200 },
+        "idealFor": { "type": "string", "maxLength": 140 },
+        "lastBookingId": { "type": "string", "maxLength": 64, "pattern": "^[a-zA-Z0-9_\\-]+$" },
+        "updatedAt": { "type": "string", "format": "date-time" }
+      },
+      "required": ["id", "model", "engineCc", "transmission", "dailyRateUsd", "availableUnits", "totalUnits", "includes", "idealFor", "updatedAt"]
+    },
+    "ActivityGuide": {
+      "title": "ActivityGuide",
+      "description": "Local Ubud activity guide entry editable by hostel admins.",
+      "type": "object",
+      "properties": {
+        "id": { "type": "string", "maxLength": 64, "pattern": "^[a-zA-Z0-9_\\-]+$" },
+        "title": { "type": "string", "maxLength": 120 },
+        "category": { "type": "string", "enum": ["culture", "nature", "wellness", "food"] },
+        "bestTime": { "type": "string", "maxLength": 60 },
+        "distanceText": { "type": "string", "maxLength": 60 },
+        "tip": { "type": "string", "maxLength": 400 },
+        "updatedAt": { "type": "string", "format": "date-time" }
+      },
+      "required": ["id", "title", "category", "bestTime", "distanceText", "tip", "updatedAt"]
+    },
+    "Booking": {
+      "title": "Booking",
+      "description": "Guest reservation record containing PII strictly scoped to owner or admins.",
+      "type": "object",
+      "properties": {
+        "userId": { "type": "string", "maxLength": 128 },
+        "guestName": { "type": "string", "maxLength": 120 },
+        "guestEmail": { "type": "string", "maxLength": 160 },
+        "itemType": { "type": "string", "enum": ["stay", "tour", "scooter"] },
+        "itemId": { "type": "string", "maxLength": 64, "pattern": "^[a-zA-Z0-9_\\-]+$" },
+        "itemTitle": { "type": "string", "maxLength": 140 },
+        "startDate": { "type": "string", "maxLength": 20, "pattern": "^[0-9]{4}-[0-9]{2}-[0-9]{2}$" },
+        "daysOrNights": { "type": "number" },
+        "quantity": { "type": "number" },
+        "totalUsd": { "type": "number" },
+        "notes": { "type": "string", "maxLength": 500 },
+        "status": { "type": "string", "enum": ["pending", "confirmed", "completed", "cancelled"] },
+        "createdAt": { "type": "string", "format": "date-time" },
+        "updatedAt": { "type": "string", "format": "date-time" }
+      },
+      "required": ["userId", "guestName", "guestEmail", "itemType", "itemId", "itemTitle", "startDate", "daysOrNights", "quantity", "totalUsd", "notes", "status", "createdAt", "updatedAt"]
+    },
+    "Review": {
+      "title": "Review",
+      "description": "Verified traveler review visible to all visitors.",
+      "type": "object",
+      "properties": {
+        "userId": { "type": "string", "maxLength": 128 },
+        "authorName": { "type": "string", "maxLength": 100 },
+        "origin": { "type": "string", "maxLength": 80 },
+        "travelerType": { "type": "string", "maxLength": 60 },
+        "rating": { "type": "number" },
+        "comment": { "type": "string", "maxLength": 600 },
+        "createdAt": { "type": "string", "format": "date-time" }
+      },
+      "required": ["userId", "authorName", "origin", "travelerType", "rating", "comment", "createdAt"]
+    },
+    "SupportThread": {
+      "title": "SupportThread",
+      "description": "Customer support conversation header for live front-desk chat.",
+      "type": "object",
+      "properties": {
+        "userId": { "type": "string", "maxLength": 128 },
+        "guestName": { "type": "string", "maxLength": 120 },
+        "guestEmail": { "type": "string", "maxLength": 160 },
+        "lastMessage": { "type": "string", "maxLength": 400 },
+        "status": { "type": "string", "enum": ["open", "resolved"] },
+        "updatedAt": { "type": "string", "format": "date-time" }
+      },
+      "required": ["userId", "guestName", "guestEmail", "lastMessage", "status", "updatedAt"]
+    },
+    "SupportMessage": {
+      "title": "SupportMessage",
+      "description": "Individual message inside a customer support thread.",
+      "type": "object",
+      "properties": {
+        "senderId": { "type": "string", "maxLength": 128 },
+        "senderName": { "type": "string", "maxLength": 100 },
+        "senderRole": { "type": "string", "enum": ["guest", "admin"] },
+        "text": { "type": "string", "maxLength": 800 },
+        "createdAt": { "type": "string", "format": "date-time" }
+      },
+      "required": ["senderId", "senderName", "senderRole", "text", "createdAt"]
+    },
+    "AdminSlot": {
+      "title": "AdminSlot",
+      "description": "Assigned admin editor slot (primary or secondary).",
+      "type": "object",
+      "properties": {
+        "slot": { "type": "string", "enum": ["primary", "secondary"] },
+        "email": { "type": "string", "maxLength": 160 },
+        "displayName": { "type": "string", "maxLength": 100 },
+        "updatedAt": { "type": "string", "format": "date-time" }
+      },
+      "required": ["slot", "email", "displayName", "updatedAt"]
+    },
+    "SiteSettings": {
+      "title": "SiteSettings",
+      "description": "Editable hostel hero message, announcement, and contact info.",
+      "type": "object",
+      "properties": {
+        "welcomeNote": { "type": "string", "maxLength": 240 },
+        "deskHours": { "type": "string", "maxLength": 80 },
+        "phoneDisplay": { "type": "string", "maxLength": 40 },
+        "shuttleNote": { "type": "string", "maxLength": 160 },
+        "updatedAt": { "type": "string", "format": "date-time" }
+      },
+      "required": ["welcomeNote", "deskHours", "phoneDisplay", "shuttleNote", "updatedAt"]
+    }
+  },
+  "firestore": {
+    "/stays/{stayId}": { "schema": { "$ref": "#/entities/Stay" }, "description": "Public hostel room inventory and live bed availability." },
+    "/tours/{tourId}": { "schema": { "$ref": "#/entities/Tour" }, "description": "Public guided Ubud tours with difficulty, duration, and live spotsLeft." },
+    "/scooters/{scooterId}": { "schema": { "$ref": "#/entities/Scooter" }, "description": "Public scooter rental fleet with live availableUnits." },
+    "/activities/{activityId}": { "schema": { "$ref": "#/entities/ActivityGuide" }, "description": "Local Ubud activity guide curated by JoyfulJourneys editors." },
+    "/reviews/{reviewId}": { "schema": { "$ref": "#/entities/Review" }, "description": "Public traveler reviews authored by signed-in guests." },
+    "/bookings/{bookingId}": { "schema": { "$ref": "#/entities/Booking" }, "description": "Private guest reservations containing PII." },
+    "/supportThreads/{threadId}": { "schema": { "$ref": "#/entities/SupportThread" }, "description": "Private customer support thread headers." },
+    "/supportThreads/{threadId}/messages/{messageId}": { "schema": { "$ref": "#/entities/SupportMessage" }, "description": "Private messages within a customer support thread." },
+    "/adminSlots/{slotId}": { "schema": { "$ref": "#/entities/AdminSlot" }, "description": "Two assigned editor account slots (primary and secondary)." },
+    "/settings/{settingId}": { "schema": { "$ref": "#/entities/SiteSettings" }, "description": "Public hostel front-desk info editable by the two assigned admins." }
+  }
+}

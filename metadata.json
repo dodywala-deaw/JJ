@@ -1,0 +1,6 @@
+{
+  "name": "JoyfulJourneys — Ubud, Bali Hostel & Tours",
+  "description": "Book boutique stays, real-time guided Ubud tours, and scooter rentals at JoyfulJourneys Hostel in Bali. Explore nearby attractions, guest reviews, and multilingual local guides.",
+  "requestFramePermissions": [],
+  "majorCapabilities": ["MAJOR_CAPABILITY_SERVER_SIDE_GEMINI_API"]
+}
