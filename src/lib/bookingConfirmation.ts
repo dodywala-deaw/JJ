@@ -1,6 +1,7 @@
 import type { Booking, BookingItemType } from '../types/hostel';
 
 const CODE_ALPHABET = 'ABCDEFGHJKLMNPQRSTUVWXYZ23456789';
+const CLIENT_TIMEOUT_MS = 12000;
 
 export interface BookingEmailPayload {
   confirmationCode: string;
@@ -48,6 +49,9 @@ export async function requestBookingEmails(
   idToken: string,
   payload: BookingEmailPayload
 ): Promise<EmailDispatchResult> {
+  const controller = new AbortController();
+  const timer = setTimeout(() => controller.abort(), CLIENT_TIMEOUT_MS);
+
   try {
     const res = await fetch('/api/booking-confirmation', {
       method: 'POST',
@@ -56,6 +60,7 @@ export async function requestBookingEmails(
         Authorization: `Bearer ${idToken}`,
       },
       body: JSON.stringify(payload),
+      signal: controller.signal,
     });
 
     if (res.status === 404 || res.status === 405) {
@@ -64,6 +69,13 @@ export async function requestBookingEmails(
 
     const contentType = res.headers.get('content-type') || '';
     if (!contentType.includes('application/json')) {
+      if (res.status >= 500) {
+        return {
+          status: 'failed',
+          reason: `http_${res.status}`,
+          detail: `Email server returned HTTP ${res.status}.`,
+        };
+      }
       return { status: 'not_configured' };
     }
 
@@ -80,9 +92,22 @@ export async function requestBookingEmails(
     if (data.reason === 'not_configured') {
       return { status: 'not_configured' };
     }
-    return { status: 'failed', reason: data.reason, detail: data.detail };
-  } catch {
-    return { status: 'not_configured' };
+    return {
+      status: 'failed',
+      reason: data.reason || `http_${res.status}`,
+      detail: data.detail || `Email delivery failed (HTTP ${res.status}).`,
+    };
+  } catch (err) {
+    const isAbort = err instanceof Error && err.name === 'AbortError';
+    return {
+      status: 'failed',
+      reason: isAbort ? 'timeout' : 'network_error',
+      detail: isAbort
+        ? 'Email request timed out. Please use the email button below.'
+        : 'Could not reach the email service. Please check your connection or use the email button below.',
+    };
+  } finally {
+    clearTimeout(timer);
   }
 }
 

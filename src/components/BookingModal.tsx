@@ -2,7 +2,7 @@ import { useEffect, useRef, useState, type FormEvent } from 'react';
 import { X, CheckCircle2, Copy, Check, Mail } from 'lucide-react';
 import { doc, runTransaction, serverTimestamp } from 'firebase/firestore';
 import type { User } from 'firebase/auth';
-import { db, handleFirestoreError, OperationType } from '../lib/firebase';
+import { db } from '../lib/firebase';
 import { ensureBookingItemExists } from '../lib/seedCatalog';
 import {
   buildConfirmationMailtoHref,
@@ -72,6 +72,7 @@ export function BookingModal({
   const [copiedCode, setCopiedCode] = useState(false);
   const wasOpenRef = useRef(false);
   const dispatchIdRef = useRef(0);
+  const submittingRef = useRef(false);
 
   useEffect(() => {
     const justOpened = open && !wasOpenRef.current;
@@ -152,7 +153,7 @@ export function BookingModal({
 
   const handleSubmit = async (e: FormEvent) => {
     e.preventDefault();
-    if (!user || !currentItem) return;
+    if (!user || !currentItem || submittingRef.current) return;
     if (currentItem.available < quantity) {
       setError(t.booking.noAvailability);
       return;
@@ -170,6 +171,7 @@ export function BookingModal({
       return;
     }
 
+    submittingRef.current = true;
     setSubmitting(true);
     setError(null);
 
@@ -264,15 +266,24 @@ export function BookingModal({
     } catch (err) {
       const msg = err instanceof Error ? err.message : String(err);
       if (msg.includes('permission') || msg.includes('PERMISSION_DENIED')) {
-        handleFirestoreError(err, OperationType.WRITE, `bookings/${bookingId}`);
+        console.error('Booking permission error', msg);
+        setError('Unable to save booking right now. Please sign out, sign back in with a verified Google account, and try again.');
+      } else {
+        setError(msg);
       }
-      setError(msg);
     } finally {
+      submittingRef.current = false;
       setSubmitting(false);
     }
   };
 
   const adminEmails = adminSlots.map((s) => s.email).filter((e) => e.includes('@'));
+  const adminCopyLabel =
+    adminEmails.length > 1
+      ? 'all hostel admins'
+      : adminEmails.length === 1
+      ? 'the hostel admin'
+      : 'the hostel team';
 
   const handleCopyCode = async () => {
     if (!confirmedBooking) return;
@@ -381,7 +392,7 @@ export function BookingModal({
 
               <div className="rounded-xl border border-[#DCE4DE] bg-[#FAFCFA] p-3.5 text-xs text-[#364A3E] leading-relaxed">
                 {emailStatus === 'sending' && (
-                  <span>Sending confirmation email to {confirmedBooking.guestEmail} and both admins...</span>
+                  <span>Sending confirmation email to {confirmedBooking.guestEmail} and {adminCopyLabel}...</span>
                 )}
                 {emailStatus === 'sent' && (
                   <span className="text-[#14532D] font-medium">
@@ -408,7 +419,7 @@ export function BookingModal({
                       className="inline-flex items-center gap-1.5 px-3.5 py-2 rounded-lg border border-[#14532D] text-[#14532D] text-xs font-medium hover:bg-[#E5EFE8] transition-colors"
                     >
                       <Mail className="w-3.5 h-3.5" aria-hidden="true" />
-                      Email confirmation to guest &amp; both admins
+                      Email confirmation to guest &amp; {adminCopyLabel}
                     </a>
                   </div>
                 )}

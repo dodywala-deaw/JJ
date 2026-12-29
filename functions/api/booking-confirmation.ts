@@ -18,10 +18,21 @@ interface BookingEmailRequest {
   notes?: string;
 }
 
+interface JwkKey extends JsonWebKey {
+  kid?: string;
+}
+
 const DEFAULT_ADMIN_EMAILS = ['dody.wala@gmail.com'];
 const CONFIRMATION_RE = /^JJ-[0-9]{8}-[A-Z0-9]{4}$/;
 const DATE_RE = /^[0-9]{4}-[0-9]{2}-[0-9]{2}$/;
 const EMAIL_RE = /^[^\s@]+@[^\s@]+\.[^\s@]+$/;
+const FIREBASE_PROJECT_ID = 'serene-axe-fvc14';
+const FIREBASE_JWKS_URL =
+  'https://www.googleapis.com/service_accounts/v1/jwk/securetoken@system.gserviceaccount.com';
+const MAX_BODY_BYTES = 8192;
+const UPSTREAM_TIMEOUT_MS = 8000;
+
+let cachedJwks: { keys: Map<string, JwkKey>; expiresAtMs: number } | null = null;
 
 function escapeHtml(value: string): string {
   return value
@@ -58,68 +69,261 @@ function isValidPayload(data: unknown): data is BookingEmailRequest {
     typeof p.startDate === 'string' &&
     DATE_RE.test(p.startDate) &&
     typeof p.daysOrNights === 'number' &&
+    Number.isFinite(p.daysOrNights) &&
     p.daysOrNights >= 1 &&
     p.daysOrNights <= 60 &&
     typeof p.quantity === 'number' &&
+    Number.isFinite(p.quantity) &&
     p.quantity >= 1 &&
     p.quantity <= 10 &&
     typeof p.totalUsd === 'number' &&
+    Number.isFinite(p.totalUsd) &&
     p.totalUsd >= 1 &&
     p.totalUsd <= 20000 &&
     (p.notes === undefined || (typeof p.notes === 'string' && p.notes.length <= 500))
   );
 }
 
-const FIREBASE_PROJECT_ID = 'serene-axe-fvc14';
-
-function decodeJwtPayload(token: string): Record<string, unknown> | null {
+function base64UrlToUint8Array(segment: string): Uint8Array | null {
   try {
-    const part = token.split('.')[1];
-    if (!part) return null;
-    const base64 = part.replace(/-/g, '+').replace(/_/g, '/');
+    const base64 = segment.replace(/-/g, '+').replace(/_/g, '/');
     const padded = base64 + '='.repeat((4 - (base64.length % 4)) % 4);
     const binary = atob(padded);
-    const bytes = Uint8Array.from(binary, (ch) => ch.charCodeAt(0));
-    const json = new TextDecoder().decode(bytes);
-    return JSON.parse(json) as Record<string, unknown>;
+    return Uint8Array.from(binary, (ch) => ch.charCodeAt(0));
   } catch {
     return null;
   }
 }
 
-async function verifyBearerToken(authHeader: string | null, apiKey?: string): Promise<boolean> {
-  if (!authHeader || !authHeader.startsWith('Bearer ')) return false;
+function decodeJwtJson(segment: string): Record<string, unknown> | null {
+  const bytes = base64UrlToUint8Array(segment);
+  if (!bytes) return null;
+  try {
+    return JSON.parse(new TextDecoder().decode(bytes)) as Record<string, unknown>;
+  } catch {
+    return null;
+  }
+}
+
+async function fetchWithTimeout(
+  url: string,
+  init: RequestInit,
+  timeoutMs = UPSTREAM_TIMEOUT_MS
+): Promise<Response> {
+  const controller = new AbortController();
+  const timer = setTimeout(() => controller.abort(), timeoutMs);
+  try {
+    return await fetch(url, { ...init, signal: controller.signal });
+  } finally {
+    clearTimeout(timer);
+  }
+}
+
+function isRetryableStatus(status: number): boolean {
+  return status === 429 || status === 500 || status === 502 || status === 503 || status === 504;
+}
+
+async function fetchWithRetry(
+  url: string,
+  init: RequestInit,
+  maxAttempts = 2
+): Promise<Response> {
+  let lastError: unknown;
+  for (let attempt = 1; attempt <= maxAttempts; attempt += 1) {
+    try {
+      const res = await fetchWithTimeout(url, init);
+      if (!isRetryableStatus(res.status) || attempt === maxAttempts) {
+        return res;
+      }
+      const jitterMs = Math.floor(Math.random() * 120);
+      await new Promise((resolve) => setTimeout(resolve, 250 * attempt + jitterMs));
+    } catch (err) {
+      lastError = err;
+      if (attempt === maxAttempts) {
+        throw err;
+      }
+      const jitterMs = Math.floor(Math.random() * 120);
+      await new Promise((resolve) => setTimeout(resolve, 250 * attempt + jitterMs));
+    }
+  }
+  throw lastError instanceof Error ? lastError : new Error('Upstream request failed');
+}
+
+async function getFirebaseJwks(forceRefresh = false): Promise<Map<string, JwkKey>> {
+  const now = Date.now();
+  if (!forceRefresh && cachedJwks && cachedJwks.expiresAtMs > now) {
+    return cachedJwks.keys;
+  }
+
+  const res = await fetchWithRetry(FIREBASE_JWKS_URL, { method: 'GET' });
+  if (!res.ok) {
+    throw new Error(`JWKS fetch failed with HTTP ${res.status}`);
+  }
+  const data = (await res.json()) as { keys?: JwkKey[] };
+  const map = new Map<string, JwkKey>();
+  for (const key of data.keys || []) {
+    if (typeof key.kid === 'string') {
+      map.set(key.kid, key);
+    }
+  }
+
+  const cc = res.headers.get('cache-control') || '';
+  const maxAgeMatch = cc.match(/max-age=(\d+)/i);
+  const ttlSec = maxAgeMatch ? Math.min(3600, Math.max(60, Number(maxAgeMatch[1]))) : 900;
+  cachedJwks = { keys: map, expiresAtMs: now + ttlSec * 1000 };
+  return map;
+}
+
+type AuthCheckResult =
+  | { ok: true; uid: string }
+  | { ok: false; status: 401 | 503; reason: string; detail: string };
+
+async function verifyBearerToken(
+  authHeader: string | null,
+  apiKey?: string
+): Promise<AuthCheckResult> {
+  if (!authHeader || !authHeader.startsWith('Bearer ')) {
+    return {
+      ok: false,
+      status: 401,
+      reason: 'unauthorized',
+      detail: 'Missing authorization token. Please sign in and try again.',
+    };
+  }
+
   const token = authHeader.slice(7).trim();
   const segments = token.split('.');
-  if (segments.length !== 3) return false;
+  if (segments.length !== 3) {
+    return {
+      ok: false,
+      status: 401,
+      reason: 'unauthorized',
+      detail: 'Invalid authorization token format.',
+    };
+  }
 
-  const claims = decodeJwtPayload(token);
+  const [headerSeg, payloadSeg, sigSeg] = segments;
+  const header = decodeJwtJson(headerSeg);
+  const claims = decodeJwtJson(payloadSeg);
+  const sigBytes = base64UrlToUint8Array(sigSeg);
   const nowSec = Math.floor(Date.now() / 1000);
+
   if (
+    !header ||
+    header.alg !== 'RS256' ||
+    typeof header.kid !== 'string' ||
     !claims ||
+    !sigBytes ||
     typeof claims.exp !== 'number' ||
     claims.exp <= nowSec ||
+    typeof claims.iat !== 'number' ||
+    claims.iat > nowSec + 300 ||
     claims.iss !== `https://securetoken.google.com/${FIREBASE_PROJECT_ID}` ||
     claims.aud !== FIREBASE_PROJECT_ID ||
+    typeof claims.sub !== 'string' ||
+    claims.sub.length < 1 ||
     claims.email_verified !== true
   ) {
-    return false;
+    return {
+      ok: false,
+      status: 401,
+      reason: 'unauthorized',
+      detail: 'Please sign in with a verified Google account.',
+    };
   }
 
-  if (!apiKey) return true;
   try {
-    const res = await fetch(
-      `https://identitytoolkit.googleapis.com/v1/accounts:lookup?key=${encodeURIComponent(apiKey)}`,
-      {
-        method: 'POST',
-        headers: { 'Content-Type': 'application/json' },
-        body: JSON.stringify({ idToken: token }),
-      }
+    let jwks = await getFirebaseJwks(false);
+    let jwk = jwks.get(header.kid);
+    if (!jwk) {
+      jwks = await getFirebaseJwks(true);
+      jwk = jwks.get(header.kid);
+    }
+    if (!jwk) {
+      return {
+        ok: false,
+        status: 401,
+        reason: 'unauthorized',
+        detail: 'Unable to verify sign-in token key.',
+      };
+    }
+
+    const cryptoKey = await crypto.subtle.importKey(
+      'jwk',
+      jwk,
+      { name: 'RSASSA-PKCS1-v1_5', hash: 'SHA-256' },
+      false,
+      ['verify']
     );
-    return res.ok;
-  } catch {
-    return false;
+    const signedData = new TextEncoder().encode(`${headerSeg}.${payloadSeg}`);
+    const sigBuffer = new ArrayBuffer(sigBytes.byteLength);
+    new Uint8Array(sigBuffer).set(sigBytes);
+    const isValidSig = await crypto.subtle.verify(
+      'RSASSA-PKCS1-v1_5',
+      cryptoKey,
+      sigBuffer,
+      signedData
+    );
+    if (!isValidSig) {
+      return {
+        ok: false,
+        status: 401,
+        reason: 'unauthorized',
+        detail: 'Sign-in token signature verification failed.',
+      };
+    }
+  } catch (err) {
+    console.error('JWKS verification unavailable', err instanceof Error ? err.message : String(err));
+    return {
+      ok: false,
+      status: 503,
+      reason: 'auth_service_unavailable',
+      detail: 'Sign-in verification service is temporarily unavailable.',
+    };
   }
+
+  const trimmedApiKey = apiKey?.trim();
+  if (trimmedApiKey) {
+    try {
+      const lookupRes = await fetchWithRetry(
+        `https://identitytoolkit.googleapis.com/v1/accounts:lookup?key=${encodeURIComponent(trimmedApiKey)}`,
+        {
+          method: 'POST',
+          headers: { 'Content-Type': 'application/json' },
+          body: JSON.stringify({ idToken: token }),
+        }
+      );
+      if (isRetryableStatus(lookupRes.status)) {
+        return {
+          ok: false,
+          status: 503,
+          reason: 'auth_service_unavailable',
+          detail: 'Firebase authentication check is temporarily unavailable.',
+        };
+      }
+      if (!lookupRes.ok) {
+        return {
+          ok: false,
+          status: 401,
+          reason: 'unauthorized',
+          detail: 'Your sign-in session is no longer valid. Please sign in again.',
+        };
+      }
+    } catch (err) {
+      console.error(
+        'Identity Toolkit lookup failed',
+        err instanceof Error ? err.message : String(err)
+      );
+      return {
+        ok: false,
+        status: 503,
+        reason: 'auth_service_unavailable',
+        detail: 'Firebase authentication check timed out.',
+      };
+    }
+  }
+
+  return { ok: true, uid: claims.sub };
 }
 
 export async function onRequestPost(context: {
@@ -127,21 +331,40 @@ export async function onRequestPost(context: {
   env: Env;
 }): Promise<Response> {
   const { request, env } = context;
-  const isAuthed = await verifyBearerToken(
+  const authResult = await verifyBearerToken(
     request.headers.get('Authorization'),
     env.FIREBASE_API_KEY
   );
-  if (!isAuthed) {
-    console.error('booking-confirmation rejected: unauthorized');
+  if (!authResult.ok) {
+    console.error('booking-confirmation rejected:', authResult.reason, authResult.status);
     return jsonResponse(
-      { sent: false, reason: 'unauthorized', detail: 'Please sign in with a verified Google account.' },
-      401
+      { sent: false, reason: authResult.reason, detail: authResult.detail },
+      authResult.status
     );
+  }
+
+  const contentLengthHeader = request.headers.get('Content-Length');
+  if (contentLengthHeader) {
+    const declaredLength = Number(contentLengthHeader);
+    if (Number.isFinite(declaredLength) && declaredLength > MAX_BODY_BYTES) {
+      return jsonResponse({ sent: false, reason: 'payload_too_large' }, 413);
+    }
+  }
+
+  let rawBody: string;
+  try {
+    rawBody = await request.text();
+  } catch {
+    return jsonResponse({ sent: false, reason: 'invalid_json' }, 400);
+  }
+
+  if (rawBody.length > MAX_BODY_BYTES) {
+    return jsonResponse({ sent: false, reason: 'payload_too_large' }, 413);
   }
 
   let body: unknown;
   try {
-    body = await request.json();
+    body = JSON.parse(rawBody);
   } catch {
     return jsonResponse({ sent: false, reason: 'invalid_json' }, 400);
   }
@@ -150,7 +373,8 @@ export async function onRequestPost(context: {
     return jsonResponse({ sent: false, reason: 'invalid_payload' }, 400);
   }
 
-  if (!env.RESEND_API_KEY) {
+  const resendApiKey = env.RESEND_API_KEY?.trim();
+  if (!resendApiKey) {
     return jsonResponse({ sent: false, reason: 'not_configured' }, 200);
   }
 
@@ -221,11 +445,12 @@ export async function onRequestPost(context: {
     .join('\n');
 
   try {
-    const resendRes = await fetch('https://api.resend.com/emails', {
+    const resendRes = await fetchWithRetry('https://api.resend.com/emails', {
       method: 'POST',
       headers: {
-        Authorization: `Bearer ${env.RESEND_API_KEY}`,
+        Authorization: `Bearer ${resendApiKey}`,
         'Content-Type': 'application/json',
+        'Idempotency-Key': body.confirmationCode,
       },
       body: JSON.stringify({
         from: fromEmail,
@@ -239,28 +464,59 @@ export async function onRequestPost(context: {
     });
 
     if (!resendRes.ok) {
+      const resendReqId = resendRes.headers.get('x-resend-request-id') || '';
+      const contentType = resendRes.headers.get('content-type') || '';
       let providerMessage = '';
-      try {
-        const errBody = (await resendRes.json()) as { message?: unknown };
-        if (typeof errBody.message === 'string') {
-          providerMessage = errBody.message.slice(0, 220);
+      if (contentType.includes('application/json')) {
+        try {
+          const errBody = (await resendRes.json()) as { message?: unknown; name?: unknown };
+          if (typeof errBody.message === 'string') {
+            providerMessage = errBody.message.slice(0, 220);
+          } else if (typeof errBody.name === 'string') {
+            providerMessage = errBody.name.slice(0, 120);
+          }
+        } catch {
+          // ignore parse errors
         }
-      } catch {
-        // ignore parse errors
+      } else {
+        try {
+          providerMessage = (await resendRes.text()).slice(0, 160).trim();
+        } catch {
+          // ignore read errors
+        }
       }
-      console.error('Resend error', resendRes.status, providerMessage, 'from:', fromEmail);
+
+      console.error(
+        'Resend error',
+        resendRes.status,
+        providerMessage || resendRes.statusText,
+        'from:',
+        fromEmail,
+        'reqId:',
+        resendReqId
+      );
+
       const isTestSender = fromEmail.toLowerCase().includes('onboarding@resend.dev');
       const hint =
         isTestSender && (resendRes.status === 403 || resendRes.status === 422)
-          ? ' (Verify a domain in Resend and update BOOKING_FROM_EMAIL so guests and both admins can receive emails.)'
+          ? ' (Verify a domain in Resend and update BOOKING_FROM_EMAIL so guests and admins can receive emails.)'
           : '';
+
+      const responseStatus =
+        resendRes.status === 429
+          ? 429
+          : resendRes.status >= 500
+          ? 503
+          : 502;
+
       return jsonResponse(
         {
           sent: false,
           reason: `provider_error_${resendRes.status}`,
+          providerStatus: resendRes.status,
           detail: `${providerMessage || `Email provider returned HTTP ${resendRes.status}`}${hint}`,
         },
-        502
+        responseStatus
       );
     }
 
@@ -269,8 +525,16 @@ export async function onRequestPost(context: {
       recipients: [guestEmail, ...ccAdmins],
     });
   } catch (err) {
-    const message = err instanceof Error ? err.message.slice(0, 160) : 'Network error';
+    const isAbort = err instanceof Error && err.name === 'AbortError';
+    const message = isAbort
+      ? 'Email provider timed out. Please try again shortly.'
+      : err instanceof Error
+      ? err.message.slice(0, 160)
+      : 'Network error';
     console.error('Resend request failed', message);
-    return jsonResponse({ sent: false, reason: 'provider_error', detail: message }, 502);
+    return jsonResponse(
+      { sent: false, reason: isAbort ? 'provider_timeout' : 'provider_error', detail: message },
+      503
+    );
   }
 }

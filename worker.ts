@@ -13,7 +13,9 @@ interface WorkerEnv {
 export default {
   async fetch(request: Request, env: WorkerEnv): Promise<Response> {
     const url = new URL(request.url);
-    if (url.pathname === '/api/booking-confirmation') {
+    const normalizedPath = url.pathname.replace(/\/+$/, '') || '/';
+
+    if (normalizedPath === '/api/booking-confirmation') {
       if (request.method === 'POST') {
         return onRequestPost({ request, env });
       }
@@ -22,6 +24,14 @@ export default {
         headers: { 'Content-Type': 'application/json' },
       });
     }
+
+    if (normalizedPath.startsWith('/api/')) {
+      return new Response(JSON.stringify({ error: 'Not found' }), {
+        status: 404,
+        headers: { 'Content-Type': 'application/json' },
+      });
+    }
+
     return env.ASSETS.fetch(request);
   },
 };
