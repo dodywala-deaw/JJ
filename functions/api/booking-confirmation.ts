@@ -504,7 +504,7 @@ export async function onRequestPost(context: {
       body: JSON.stringify({
         from: fromEmail,
         to: [guestEmail],
-        ...(ccAdmins.length > 0 ? { cc: ccAdmins } : {}),
+        ...(ccAdmins.length > 0 ? { bcc: ccAdmins } : {}),
         reply_to: guestEmail,
         subject: `JoyfulJourneys Confirmation ${body.confirmationCode}`,
         html,
@@ -574,7 +574,7 @@ export async function onRequestPost(context: {
 
     return jsonResponse({
       sent: true,
-      recipients: [guestEmail, ...ccAdmins],
+      recipients: [guestEmail],
     });
   } catch (err) {
     const isAbort = err instanceof Error && err.name === 'AbortError';

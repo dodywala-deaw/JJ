@@ -67,7 +67,6 @@ export function BookingModal({
   const [emailStatus, setEmailStatus] = useState<
     'idle' | 'sending' | 'sent' | 'not_configured' | 'failed'
   >('idle');
-  const [sentRecipients, setSentRecipients] = useState<string[]>([]);
   const [emailErrorDetail, setEmailErrorDetail] = useState<string | null>(null);
   const [copiedCode, setCopiedCode] = useState(false);
   const wasOpenRef = useRef(false);
@@ -83,7 +82,6 @@ export function BookingModal({
     setItemType(initialType);
     setSuccess(false);
     setConfirmedBooking(null);
-    setSentRecipients([]);
     setEmailErrorDetail(null);
     setEmailStatus('idle');
     setCopiedCode(false);
@@ -96,12 +94,12 @@ export function BookingModal({
     setQuantity(1);
     if (initialItemId) {
       setSelectedId(initialItemId);
-    } else if (initialType === 'stay' && stays[0]) {
-      setSelectedId(stays[0].id);
-    } else if (initialType === 'tour' && tours[0]) {
-      setSelectedId(tours[0].id);
-    } else if (initialType === 'scooter' && scooters[0]) {
-      setSelectedId(scooters[0].id);
+    } else if (initialType === 'stay' && stays.length > 0) {
+      setSelectedId((stays.find((s) => Number(s.availableUnits) > 0) || stays[0]).id);
+    } else if (initialType === 'tour' && tours.length > 0) {
+      setSelectedId((tours.find((tr) => Number(tr.spotsLeft) > 0) || tours[0]).id);
+    } else if (initialType === 'scooter' && scooters.length > 0) {
+      setSelectedId((scooters.find((sc) => Number(sc.availableUnits) > 0) || scooters[0]).id);
     }
   }, [open, initialType, initialItemId, user, stays, tours, scooters]);
 
@@ -114,29 +112,35 @@ export function BookingModal({
 
   if (!open) return null;
 
+  const safeCount = (val: unknown): number => {
+    const n = Number(val);
+    return Number.isFinite(n) ? Math.max(0, Math.floor(n)) : 0;
+  };
+
   const list =
     itemType === 'stay'
       ? stays.map((s) => ({
           id: s.id,
           label: s.title,
           unitPrice: s.pricePerNight,
-          available: s.availableUnits,
+          available: safeCount(s.availableUnits),
         }))
       : itemType === 'tour'
       ? tours.map((tr) => ({
           id: tr.id,
           label: tr.title,
           unitPrice: tr.priceUsd,
-          available: tr.spotsLeft,
+          available: safeCount(tr.spotsLeft),
         }))
       : scooters.map((sc) => ({
           id: sc.id,
           label: sc.model,
           unitPrice: sc.dailyRateUsd,
-          available: sc.availableUnits,
+          available: safeCount(sc.availableUnits),
         }));
 
   const currentItem = list.find((i) => i.id === selectedId) || list[0];
+  const hasOtherAvailable = list.some((i) => i.id !== currentItem?.id && i.available > 0);
   const effectiveDuration = itemType === 'tour' ? 1 : Math.max(1, Math.min(30, daysOrNights));
   const maxQty = currentItem ? Math.min(10, Math.max(0, currentItem.available)) : 0;
   const totalUsd = currentItem ? currentItem.unitPrice * effectiveDuration * quantity : 0;
@@ -146,9 +150,15 @@ export function BookingModal({
     setError(null);
     setDaysOrNights(nextType === 'tour' ? 1 : 2);
     setQuantity(1);
-    if (nextType === 'stay' && stays[0]) setSelectedId(stays[0].id);
-    if (nextType === 'tour' && tours[0]) setSelectedId(tours[0].id);
-    if (nextType === 'scooter' && scooters[0]) setSelectedId(scooters[0].id);
+    if (nextType === 'stay' && stays.length > 0) {
+      setSelectedId((stays.find((s) => safeCount(s.availableUnits) > 0) || stays[0]).id);
+    }
+    if (nextType === 'tour' && tours.length > 0) {
+      setSelectedId((tours.find((tr) => safeCount(tr.spotsLeft) > 0) || tours[0]).id);
+    }
+    if (nextType === 'scooter' && scooters.length > 0) {
+      setSelectedId((scooters.find((sc) => safeCount(sc.availableUnits) > 0) || scooters[0]).id);
+    }
   };
 
   const handleSubmit = async (e: FormEvent) => {
@@ -252,7 +262,6 @@ export function BookingModal({
 
       const dispatchId = ++dispatchIdRef.current;
       setConfirmedBooking(payload);
-      setSentRecipients([]);
       setEmailErrorDetail(null);
       setSuccess(true);
       onBooked();
@@ -263,9 +272,7 @@ export function BookingModal({
         .then((idToken) => requestBookingEmails(idToken, payload))
         .then((res) => {
           if (dispatchIdRef.current !== dispatchId) return;
-          if (res.status === 'sent') {
-            setSentRecipients(res.recipients);
-          } else if (res.status === 'failed') {
+          if (res.status === 'failed') {
             setEmailErrorDetail(res.detail || res.reason || 'Email delivery failed.');
           }
           setEmailStatus(res.status);
@@ -413,15 +420,11 @@ export function BookingModal({
 
               <div className="rounded-xl border border-[#DCE4DE] bg-[#FAFCFA] p-3.5 text-xs text-[#364A3E] leading-relaxed">
                 {emailStatus === 'sending' && (
-                  <span>Sending confirmation email to {confirmedBooking.guestEmail} and {adminCopyLabel}...</span>
+                  <span>Sending confirmation email to {confirmedBooking.guestEmail}...</span>
                 )}
                 {emailStatus === 'sent' && (
                   <span className="text-[#14532D] font-medium">
-                    Confirmation email sent to{' '}
-                    {sentRecipients.length > 0
-                      ? sentRecipients.join(', ')
-                      : Array.from(new Set([confirmedBooking.guestEmail, ...adminEmails])).join(', ')}
-                    .
+                    Confirmation email sent to {confirmedBooking.guestEmail}.
                   </span>
                 )}
                 {(emailStatus === 'not_configured' || emailStatus === 'failed') && (
@@ -487,7 +490,8 @@ export function BookingModal({
                 >
                   {list.map((opt) => (
                     <option key={opt.id} value={opt.id}>
-                      {opt.label} — ${opt.unitPrice} ({opt.available} left)
+                      {opt.label} — ${opt.unitPrice}{' '}
+                      {opt.available > 0 ? `(${opt.available} left)` : '(Sold out)'}
                     </option>
                   ))}
                 </select>
@@ -585,6 +589,17 @@ export function BookingModal({
               </div>
 
               {error && <p className="text-xs font-medium text-red-700">{error}</p>}
+
+              {!error && currentItem && maxQty === 0 && (
+                <p className="rounded-lg border border-amber-200 bg-amber-50 px-3 py-2 text-xs text-amber-950">
+                  {t.booking.noAvailability}{' '}
+                  {hasOtherAvailable
+                    ? 'Please choose another option from the list above.'
+                    : isAdmin
+                    ? 'Increase availability in Admin → Inventory or click Sync catalog to DB.'
+                    : 'Please check back soon or choose another booking type.'}
+                </p>
+              )}
 
               <div className="pt-3 border-t border-[#DCE4DE] flex items-center justify-between gap-4">
                 <div>

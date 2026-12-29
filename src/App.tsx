@@ -403,7 +403,12 @@ export default function App() {
           t={t}
           locale={locale}
           onLocaleChange={setLocale}
-          onBookNow={() => openBooking('stay', stays[0]?.id)}
+          onBookNow={() =>
+            openBooking(
+              'stay',
+              (stays.find((s) => Number(s.availableUnits) > 0) || stays[0])?.id
+            )
+          }
           isSignedIn={Boolean(user)}
           isAdmin={isAdmin}
           onSignIn={() => void handleSignIn()}
@@ -524,7 +529,12 @@ export default function App() {
                   <div className="flex flex-wrap items-center gap-3">
                     <button
                       type="button"
-                      onClick={() => openBooking('stay', stays[0]?.id)}
+                      onClick={() =>
+                        openBooking(
+                          'stay',
+                          (stays.find((s) => Number(s.availableUnits) > 0) || stays[0])?.id
+                        )
+                      }
                       className="px-6 py-3 rounded-lg bg-[#14532D] text-white text-sm font-medium hover:bg-[#166534] transition-colors whitespace-nowrap min-h-[44px]"
                     >
                       {t.hero.primaryCta}
