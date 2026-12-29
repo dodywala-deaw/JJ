@@ -11,20 +11,12 @@ import {
   serverTimestamp,
   setDoc,
   updateDoc,
-  writeBatch,
 } from 'firebase/firestore';
 import type { User } from 'firebase/auth';
 import { db, handleFirestoreError, OperationType } from '../lib/firebase';
-import {
-  PRIMARY_ADMIN_EMAIL,
-  SEED_ACTIVITIES,
-  SEED_ADMIN_SLOTS,
-  SEED_REVIEWS,
-  SEED_SCOOTERS,
-  SEED_SETTINGS,
-  SEED_STAYS,
-  SEED_TOURS,
-} from '../data/seedData';
+import { ensureCatalogSeeded } from '../lib/seedCatalog';
+import { getBookingConfirmationCode } from '../lib/bookingConfirmation';
+import { PRIMARY_ADMIN_EMAIL } from '../data/seedData';
 import type {
   ActivityGuide,
   AdminSlot,
@@ -160,43 +152,15 @@ export function AdminConsoleModal({
   };
 
   const handleSeedDatabase = async () => {
+    if (!user) return;
     setBusy(true);
     try {
-      const batch = writeBatch(db);
-      SEED_STAYS.forEach((s) =>
-        batch.set(doc(db, 'stays', s.id), { ...s, updatedAt: serverTimestamp() })
-      );
-      SEED_TOURS.forEach((tr) =>
-        batch.set(doc(db, 'tours', tr.id), { ...tr, updatedAt: serverTimestamp() })
-      );
-      SEED_SCOOTERS.forEach((sc) =>
-        batch.set(doc(db, 'scooters', sc.id), { ...sc, updatedAt: serverTimestamp() })
-      );
-      SEED_ACTIVITIES.forEach((a) =>
-        batch.set(doc(db, 'activities', a.id), { ...a, updatedAt: serverTimestamp() })
-      );
-      SEED_REVIEWS.forEach((r) =>
-        batch.set(doc(db, 'reviews', r.id), {
-          userId: r.userId,
-          authorName: r.authorName,
-          origin: r.origin,
-          travelerType: r.travelerType,
-          rating: r.rating,
-          comment: r.comment,
-          createdAt: serverTimestamp(),
-        })
-      );
-      batch.set(doc(db, 'settings', 'main'), { ...SEED_SETTINGS, updatedAt: serverTimestamp() });
-      if (isPrimary) {
-        SEED_ADMIN_SLOTS.forEach((slot) =>
-          batch.set(doc(db, 'adminSlots', slot.slot), { ...slot, updatedAt: serverTimestamp() })
-        );
-      }
-      await batch.commit();
+      await ensureCatalogSeeded(user, isPrimary, { overwriteCatalog: true });
       flash('Catalog synced to Firestore.');
       onRefresh();
     } catch (err) {
-      handleFirestoreError(err, OperationType.WRITE, 'batch-seed');
+      const msg = err instanceof Error ? err.message : 'Unable to sync catalog right now.';
+      flash(`Sync failed: ${msg}`);
     } finally {
       setBusy(false);
     }
@@ -401,6 +365,7 @@ export function AdminConsoleModal({
                   <table className="w-full text-left text-xs">
                     <thead>
                       <tr className="border-b border-[#DCE4DE] text-[#4A5E52]">
+                        <th className="py-2 pr-3 font-medium">Ref #</th>
                         <th className="py-2 pr-3 font-medium">Guest</th>
                         <th className="py-2 pr-3 font-medium">Item</th>
                         <th className="py-2 pr-3 font-medium">Date</th>
@@ -411,6 +376,9 @@ export function AdminConsoleModal({
                     <tbody className="divide-y divide-[#DCE4DE]">
                       {bookings.map((b) => (
                         <tr key={b.id}>
+                          <td className="py-3 pr-3 font-mono font-semibold text-[#14532D] whitespace-nowrap">
+                            {getBookingConfirmationCode(b)}
+                          </td>
                           <td className="py-3 pr-3">
                             <div className="font-semibold text-[#14231B]">{b.guestName}</div>
                             <div className="text-[#4A5E52]">{b.guestEmail}</div>

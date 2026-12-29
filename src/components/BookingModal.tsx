@@ -1,18 +1,27 @@
-import { useEffect, useState, type FormEvent } from 'react';
-import { X, CheckCircle2 } from 'lucide-react';
+import { useEffect, useRef, useState, type FormEvent } from 'react';
+import { X, CheckCircle2, Copy, Check, Mail } from 'lucide-react';
 import { doc, runTransaction, serverTimestamp } from 'firebase/firestore';
 import type { User } from 'firebase/auth';
 import { db, handleFirestoreError, OperationType } from '../lib/firebase';
-import type { BookingItemType, Scooter, Stay, Tour } from '../types/hostel';
+import { ensureBookingItemExists } from '../lib/seedCatalog';
+import {
+  buildConfirmationMailtoHref,
+  generateConfirmationCode,
+  requestBookingEmails,
+  type BookingEmailPayload,
+} from '../lib/bookingConfirmation';
+import type { AdminSlot, BookingItemType, Scooter, Stay, Tour } from '../types/hostel';
 import type { TranslationDict } from '../data/translations';
 
 interface BookingModalProps {
   open: boolean;
   t: TranslationDict;
   user: User | null;
+  isAdmin?: boolean;
   stays: Stay[];
   tours: Tour[];
   scooters: Scooter[];
+  adminSlots: AdminSlot[];
   initialType: BookingItemType;
   initialItemId?: string;
   onClose: () => void;
@@ -32,9 +41,11 @@ export function BookingModal({
   open,
   t,
   user,
+  isAdmin = false,
   stays,
   tours,
   scooters,
+  adminSlots,
   initialType,
   initialItemId,
   onClose,
@@ -52,14 +63,32 @@ export function BookingModal({
   const [submitting, setSubmitting] = useState(false);
   const [error, setError] = useState<string | null>(null);
   const [success, setSuccess] = useState(false);
+  const [confirmedBooking, setConfirmedBooking] = useState<BookingEmailPayload | null>(null);
+  const [emailStatus, setEmailStatus] = useState<
+    'idle' | 'sending' | 'sent' | 'not_configured' | 'failed'
+  >('idle');
+  const [sentRecipients, setSentRecipients] = useState<string[]>([]);
+  const [copiedCode, setCopiedCode] = useState(false);
+  const wasOpenRef = useRef(false);
+  const dispatchIdRef = useRef(0);
 
   useEffect(() => {
-    if (!open) return;
+    const justOpened = open && !wasOpenRef.current;
+    wasOpenRef.current = open;
+    if (!justOpened) return;
+
+    dispatchIdRef.current += 1;
     setItemType(initialType);
     setSuccess(false);
+    setConfirmedBooking(null);
+    setSentRecipients([]);
+    setEmailStatus('idle');
+    setCopiedCode(false);
     setError(null);
     setGuestName(user?.displayName || '');
     setGuestEmail(user?.email || '');
+    setNotes('');
+    setStartDate(getTodayIso());
     setDaysOrNights(initialType === 'tour' ? 1 : 2);
     setQuantity(1);
     if (initialItemId) {
@@ -72,6 +101,13 @@ export function BookingModal({
       setSelectedId(scooters[0].id);
     }
   }, [open, initialType, initialItemId, user, stays, tours, scooters]);
+
+  // If the user signs in while the modal is already open, prefill blank name/email fields only
+  useEffect(() => {
+    if (!open || !user) return;
+    setGuestName((prev) => prev || user.displayName || '');
+    setGuestEmail((prev) => prev || user.email || '');
+  }, [open, user]);
 
   if (!open) return null;
 
@@ -122,8 +158,13 @@ export function BookingModal({
     const cleanName = guestName.trim().slice(0, 120);
     const cleanEmail = guestEmail.trim().slice(0, 160);
     const cleanNotes = notes.trim().slice(0, 500);
-    if (cleanName.length < 2 || !cleanEmail.includes('@')) {
+    const emailValid = cleanEmail.length >= 5 && /^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(cleanEmail);
+    if (cleanName.length < 2 || !emailValid) {
       setError('Please enter a valid name and email address.');
+      return;
+    }
+    if (totalUsd < 1 || totalUsd > 20000) {
+      setError('Please reduce the number of nights or units so the booking total stays under $20,000.');
       return;
     }
 
@@ -131,15 +172,35 @@ export function BookingModal({
     setError(null);
 
     const bookingId = `bk_${Date.now()}_${Math.random().toString(36).slice(2, 8)}`;
+    const confirmationCode = generateConfirmationCode();
     const colName = itemType === 'stay' ? 'stays' : itemType === 'tour' ? 'tours' : 'scooters';
     const itemRef = doc(db, colName, currentItem.id);
     const bookingRef = doc(db, 'bookings', bookingId);
 
+    const payload: BookingEmailPayload = {
+      confirmationCode,
+      guestName: cleanName,
+      guestEmail: cleanEmail,
+      itemType,
+      itemTitle: currentItem.label.slice(0, 140),
+      startDate,
+      daysOrNights: effectiveDuration,
+      quantity,
+      totalUsd,
+      notes: cleanNotes,
+    };
+
     try {
+      if (isAdmin) {
+        await ensureBookingItemExists(itemType, currentItem.id);
+      }
+
       await runTransaction(db, async (tx) => {
         const snap = await tx.get(itemRef);
         if (!snap.exists()) {
-          throw new Error('Selected option is no longer available.');
+          throw new Error(
+            'Online booking is not initialized for this item yet. Please contact the hostel team or try again shortly.'
+          );
         }
         const data = snap.data();
         const availField = itemType === 'tour' ? 'spotsLeft' : 'availableUnits';
@@ -150,17 +211,18 @@ export function BookingModal({
 
         tx.set(bookingRef, {
           userId: user.uid,
-          guestName: cleanName,
-          guestEmail: cleanEmail,
-          itemType,
+          guestName: payload.guestName,
+          guestEmail: payload.guestEmail,
+          itemType: payload.itemType,
           itemId: currentItem.id,
-          itemTitle: currentItem.label.slice(0, 140),
-          startDate,
-          daysOrNights: effectiveDuration,
-          quantity,
-          totalUsd,
-          notes: cleanNotes,
+          itemTitle: payload.itemTitle,
+          startDate: payload.startDate,
+          daysOrNights: payload.daysOrNights,
+          quantity: payload.quantity,
+          totalUsd: payload.totalUsd,
+          notes: payload.notes,
           status: 'pending',
+          confirmationCode: payload.confirmationCode,
           createdAt: serverTimestamp(),
           updatedAt: serverTimestamp(),
         });
@@ -172,8 +234,27 @@ export function BookingModal({
         });
       });
 
+      const dispatchId = ++dispatchIdRef.current;
+      setConfirmedBooking(payload);
+      setSentRecipients([]);
       setSuccess(true);
       onBooked();
+
+      setEmailStatus('sending');
+      user
+        .getIdToken()
+        .then((idToken) => requestBookingEmails(idToken, payload))
+        .then((res) => {
+          if (dispatchIdRef.current !== dispatchId) return;
+          if (res.status === 'sent') {
+            setSentRecipients(res.recipients);
+          }
+          setEmailStatus(res.status);
+        })
+        .catch(() => {
+          if (dispatchIdRef.current !== dispatchId) return;
+          setEmailStatus('failed');
+        });
     } catch (err) {
       const msg = err instanceof Error ? err.message : String(err);
       if (msg.includes('permission') || msg.includes('PERMISSION_DENIED')) {
@@ -182,6 +263,19 @@ export function BookingModal({
       setError(msg);
     } finally {
       setSubmitting(false);
+    }
+  };
+
+  const adminEmails = adminSlots.map((s) => s.email).filter((e) => e.includes('@'));
+
+  const handleCopyCode = async () => {
+    if (!confirmedBooking) return;
+    try {
+      await navigator.clipboard.writeText(confirmedBooking.confirmationCode);
+      setCopiedCode(true);
+      setTimeout(() => setCopiedCode(false), 2000);
+    } catch {
+      // ignore clipboard errors
     }
   };
 
@@ -208,13 +302,106 @@ export function BookingModal({
         </div>
 
         <div className="p-6 overflow-y-auto">
-          {success ? (
-            <div className="py-8 text-center">
-              <CheckCircle2 className="w-12 h-12 text-[#15803D] mx-auto mb-4" aria-hidden="true" />
-              <h3 className="font-display text-2xl font-semibold text-[#14231B] mb-2">
-                {t.booking.successTitle}
-              </h3>
-              <p className="text-sm text-[#4A5E52] leading-relaxed mb-6">{t.booking.successBody}</p>
+          {success && confirmedBooking ? (
+            <div className="py-4 text-center space-y-5">
+              <div>
+                <CheckCircle2 className="w-11 h-11 text-[#15803D] mx-auto mb-3" aria-hidden="true" />
+                <h3 className="font-display text-2xl font-semibold text-[#14231B]">
+                  {t.booking.successTitle}
+                </h3>
+                <p className="text-sm text-[#4A5E52] leading-relaxed mt-1.5">
+                  {t.booking.successBody}
+                </p>
+              </div>
+
+              <div className="rounded-xl border border-[#C7DACB] bg-[#F2F7F4] p-4">
+                <span className="block text-[11px] font-semibold uppercase tracking-wider text-[#364A3E]">
+                  Confirmation Number
+                </span>
+                <div className="mt-1.5 flex items-center justify-center gap-2.5">
+                  <span className="font-mono text-xl font-bold text-[#14532D] tracking-wide">
+                    {confirmedBooking.confirmationCode}
+                  </span>
+                  <button
+                    type="button"
+                    onClick={() => void handleCopyCode()}
+                    aria-label="Copy confirmation number"
+                    className="inline-flex items-center gap-1 px-2.5 py-1 rounded-md border border-[#C7DACB] bg-white text-xs font-medium text-[#14532D] hover:bg-[#E5EFE8] transition-colors"
+                  >
+                    {copiedCode ? (
+                      <>
+                        <Check className="w-3.5 h-3.5" aria-hidden="true" />
+                        Copied
+                      </>
+                    ) : (
+                      <>
+                        <Copy className="w-3.5 h-3.5" aria-hidden="true" />
+                        Copy
+                      </>
+                    )}
+                  </button>
+                </div>
+              </div>
+
+              <div className="rounded-xl border border-[#DCE4DE] bg-white p-4 text-left text-xs space-y-2">
+                <div className="flex justify-between gap-3">
+                  <span className="text-[#4A5E52]">Reservation</span>
+                  <span className="font-semibold text-[#14231B] text-right">
+                    {confirmedBooking.itemTitle}
+                  </span>
+                </div>
+                <div className="flex justify-between gap-3">
+                  <span className="text-[#4A5E52]">Date</span>
+                  <span className="text-[#14231B] tabular-nums">{confirmedBooking.startDate}</span>
+                </div>
+                <div className="flex justify-between gap-3">
+                  <span className="text-[#4A5E52]">Guests / Units</span>
+                  <span className="text-[#14231B] tabular-nums">
+                    {confirmedBooking.quantity}x
+                    {confirmedBooking.itemType !== 'tour'
+                      ? ` · ${confirmedBooking.daysOrNights} ${
+                          confirmedBooking.itemType === 'stay' ? 'night(s)' : 'day(s)'
+                        }`
+                      : ''}
+                  </span>
+                </div>
+                <div className="pt-2 border-t border-[#DCE4DE] flex justify-between gap-3">
+                  <span className="font-semibold text-[#14231B]">Estimated Total</span>
+                  <span className="font-bold text-[#14532D] tabular-nums">
+                    ${confirmedBooking.totalUsd} USD
+                  </span>
+                </div>
+              </div>
+
+              <div className="rounded-xl border border-[#DCE4DE] bg-[#FAFCFA] p-3.5 text-xs text-[#364A3E] leading-relaxed">
+                {emailStatus === 'sending' && (
+                  <span>Sending confirmation email to {confirmedBooking.guestEmail} and both admins...</span>
+                )}
+                {emailStatus === 'sent' && (
+                  <span className="text-[#14532D] font-medium">
+                    Confirmation email sent to{' '}
+                    {sentRecipients.length > 0
+                      ? sentRecipients.join(', ')
+                      : Array.from(new Set([confirmedBooking.guestEmail, ...adminEmails])).join(', ')}
+                    .
+                  </span>
+                )}
+                {(emailStatus === 'not_configured' || emailStatus === 'failed') && (
+                  <div className="space-y-2.5">
+                    <p>
+                      Automatic email delivery is ready once <span className="font-mono">RESEND_API_KEY</span> is added in Cloudflare Pages. You can also send a confirmation copy right now:
+                    </p>
+                    <a
+                      href={buildConfirmationMailtoHref(confirmedBooking, adminEmails)}
+                      className="inline-flex items-center gap-1.5 px-3.5 py-2 rounded-lg border border-[#14532D] text-[#14532D] text-xs font-medium hover:bg-[#E5EFE8] transition-colors"
+                    >
+                      <Mail className="w-3.5 h-3.5" aria-hidden="true" />
+                      Email confirmation to guest &amp; both admins
+                    </a>
+                  </div>
+                )}
+              </div>
+
               <button
                 type="button"
                 onClick={onClose}
@@ -262,8 +449,8 @@ export function BookingModal({
                 </select>
               </div>
 
-              <div className="grid grid-cols-1 sm:grid-cols-3 gap-3">
-                <div>
+              <div className="grid grid-cols-2 gap-3">
+                <div className={itemType === 'tour' ? 'col-span-2 sm:col-span-1 min-w-0' : 'col-span-2 min-w-0'}>
                   <label className="block text-xs font-medium text-[#364A3E] mb-1.5">
                     {t.booking.date}
                   </label>
@@ -273,11 +460,11 @@ export function BookingModal({
                     required
                     value={startDate}
                     onChange={(e) => setStartDate(e.target.value)}
-                    className="w-full px-3 py-2.5 rounded-lg border border-[#DCE4DE] text-sm tabular-nums focus:outline-none focus:ring-2 focus:ring-[#14532D]"
+                    className="block w-full min-w-0 max-w-full h-[42px] appearance-none px-3 py-2.5 rounded-lg border border-[#DCE4DE] bg-white text-left text-sm text-[#14231B] tabular-nums focus:outline-none focus:ring-2 focus:ring-[#14532D] box-border"
                   />
                 </div>
                 {itemType !== 'tour' && (
-                  <div>
+                  <div className="min-w-0">
                     <label className="block text-xs font-medium text-[#364A3E] mb-1.5">
                       {itemType === 'stay' ? t.booking.nights : t.booking.days}
                     </label>
@@ -287,11 +474,11 @@ export function BookingModal({
                       max={30}
                       value={daysOrNights}
                       onChange={(e) => setDaysOrNights(Math.max(1, Number(e.target.value) || 1))}
-                      className="w-full px-3 py-2.5 rounded-lg border border-[#DCE4DE] text-sm tabular-nums focus:outline-none focus:ring-2 focus:ring-[#14532D]"
+                      className="block w-full min-w-0 h-[42px] px-3 py-2.5 rounded-lg border border-[#DCE4DE] bg-white text-sm text-[#14231B] tabular-nums focus:outline-none focus:ring-2 focus:ring-[#14532D] box-border"
                     />
                   </div>
                 )}
-                <div>
+                <div className={itemType === 'tour' ? 'col-span-2 sm:col-span-1 min-w-0' : 'min-w-0'}>
                   <label className="block text-xs font-medium text-[#364A3E] mb-1.5">
                     {t.booking.quantity}
                   </label>
@@ -304,7 +491,7 @@ export function BookingModal({
                     onChange={(e) =>
                       setQuantity(Math.max(1, Math.min(maxQty || 1, Number(e.target.value) || 1)))
                     }
-                    className="w-full px-3 py-2.5 rounded-lg border border-[#DCE4DE] text-sm tabular-nums focus:outline-none focus:ring-2 focus:ring-[#14532D]"
+                    className="block w-full min-w-0 h-[42px] px-3 py-2.5 rounded-lg border border-[#DCE4DE] bg-white text-sm text-[#14231B] tabular-nums focus:outline-none focus:ring-2 focus:ring-[#14532D] box-border"
                   />
                 </div>
               </div>

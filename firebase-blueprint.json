@@ -95,6 +95,7 @@
         "totalUsd": { "type": "number" },
         "notes": { "type": "string", "maxLength": 500 },
         "status": { "type": "string", "enum": ["pending", "confirmed", "completed", "cancelled"] },
+        "confirmationCode": { "type": "string", "maxLength": 16, "pattern": "^JJ-[0-9]{8}-[A-Z0-9]{4}$" },
         "createdAt": { "type": "string", "format": "date-time" },
         "updatedAt": { "type": "string", "format": "date-time" }
       },

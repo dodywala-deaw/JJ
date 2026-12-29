@@ -20,8 +20,18 @@ service cloud.firestore {
     }
     function isSecondaryAdmin() {
       return isVerifiedUser() &&
-        exists(/databases/$(database)/documents/adminSlots/secondary) &&
-        get(/databases/$(database)/documents/adminSlots/secondary).data.email == request.auth.token.email;
+        request.auth.token.email != 'host.editor@joyfuljourneys.id' && (
+          (
+            exists(/databases/$(database)/documents/adminSlots/secondary) &&
+            get(/databases/$(database)/documents/adminSlots/secondary).data.email == request.auth.token.email
+          ) ||
+          (
+            request.auth.token.email == 'deawdigital@gmail.com' && (
+              !exists(/databases/$(database)/documents/adminSlots/secondary) ||
+              get(/databases/$(database)/documents/adminSlots/secondary).data.email == 'host.editor@joyfuljourneys.id'
+            )
+          )
+        );
     }
     function isAdmin() {
       return isPrimaryAdmin() || isSecondaryAdmin();
@@ -132,7 +142,7 @@ service cloud.firestore {
         data.keys().hasOnly([
           'userId', 'guestName', 'guestEmail', 'itemType', 'itemId',
           'itemTitle', 'startDate', 'daysOrNights', 'quantity',
-          'totalUsd', 'notes', 'status', 'createdAt', 'updatedAt'
+          'totalUsd', 'notes', 'status', 'confirmationCode', 'createdAt', 'updatedAt'
         ]) &&
         data.userId is string && data.userId.size() >= 1 && data.userId.size() <= 128 &&
         data.guestName is string && data.guestName.size() >= 2 && data.guestName.size() <= 120 &&
@@ -146,6 +156,7 @@ service cloud.firestore {
         data.totalUsd is number && data.totalUsd >= 1 && data.totalUsd <= 20000 &&
         data.notes is string && data.notes.size() <= 500 &&
         data.status in ['pending', 'confirmed', 'completed', 'cancelled'] &&
+        (!('confirmationCode' in data) || (data.confirmationCode is string && data.confirmationCode.matches('^JJ-[0-9]{8}-[A-Z0-9]{4}$'))) &&
         data.createdAt is timestamp &&
         data.updatedAt is timestamp;
     }

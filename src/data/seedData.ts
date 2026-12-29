@@ -339,7 +339,7 @@ export const SEED_SETTINGS: SiteSettings = {
 };
 
 export const PRIMARY_ADMIN_EMAIL = 'dody.wala@gmail.com';
-export const DEFAULT_SECONDARY_ADMIN_EMAIL = 'host.editor@joyfuljourneys.id';
+export const DEFAULT_SECONDARY_ADMIN_EMAIL = 'deawdigital@gmail.com';
 
 export const SEED_ADMIN_SLOTS: AdminSlot[] = [
   {
@@ -350,7 +350,7 @@ export const SEED_ADMIN_SLOTS: AdminSlot[] = [
   {
     slot: 'secondary',
     email: DEFAULT_SECONDARY_ADMIN_EMAIL,
-    displayName: 'Ubud Desk Host (Second Editor)',
+    displayName: 'Deaw Digital (Second Editor)',
   },
 ];
 

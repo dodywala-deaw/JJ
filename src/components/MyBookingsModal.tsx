@@ -12,6 +12,7 @@ import {
 } from 'firebase/firestore';
 import type { User } from 'firebase/auth';
 import { db, handleFirestoreError, OperationType } from '../lib/firebase';
+import { getBookingConfirmationCode } from '../lib/bookingConfirmation';
 import type { Booking } from '../types/hostel';
 import type { TranslationDict } from '../data/translations';
 
@@ -101,6 +102,9 @@ export function MyBookingsModal({ open, t, user, onClose }: MyBookingsModalProps
                 <li key={b.id} className="py-4 flex flex-col sm:flex-row sm:items-center sm:justify-between gap-3">
                   <div>
                     <p className="text-sm font-semibold text-[#14231B]">{b.itemTitle}</p>
+                    <p className="text-xs font-mono font-semibold text-[#14532D] mt-0.5">
+                      Ref: {getBookingConfirmationCode(b)}
+                    </p>
                     <p className="text-xs text-[#4A5E52] mt-0.5 tabular-nums">
                       {b.itemType} · {b.startDate} · {b.quantity}x · ${b.totalUsd}
                     </p>

@@ -1,4 +1,4 @@
-import { useCallback, useEffect, useMemo, useState } from 'react';
+import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import { APIProvider } from '@vis.gl/react-google-maps';
 import { onAuthStateChanged, signInWithPopup, signOut, type User } from 'firebase/auth';
 import {
@@ -11,6 +11,7 @@ import {
 } from 'firebase/firestore';
 import { ChevronRight, Globe, ShieldCheck, X } from 'lucide-react';
 import { auth, db, googleProvider } from './lib/firebase';
+import { ensureCatalogSeeded } from './lib/seedCatalog';
 import {
   GALLERY_ITEMS,
   IMAGE_MAP,
@@ -68,6 +69,7 @@ export default function App() {
   const [isAdmin, setIsAdmin] = useState(false);
   const [adminSlots, setAdminSlots] = useState<AdminSlot[]>(SEED_ADMIN_SLOTS);
   const [authError, setAuthError] = useState<string | null>(null);
+  const seededUidRef = useRef<string | null>(null);
 
   // Live Firestore catalog (defaults smoothly to SEED_* until synced)
   const [stays, setStays] = useState<Stay[]>(SEED_STAYS);
@@ -123,10 +125,14 @@ export default function App() {
           const secSnap = await getDoc(doc(db, 'adminSlots', 'secondary'));
           if (secSnap.exists()) {
             const sec = secSnap.data() as AdminSlot;
-            setAdminSlots([
-              SEED_ADMIN_SLOTS[0],
-              { slot: 'secondary', email: sec.email, displayName: sec.displayName },
-            ]);
+            if (sec.email.toLowerCase() !== 'host.editor@joyfuljourneys.id') {
+              setAdminSlots([
+                SEED_ADMIN_SLOTS[0],
+                { slot: 'secondary', email: sec.email, displayName: sec.displayName },
+              ]);
+            } else {
+              setAdminSlots(SEED_ADMIN_SLOTS);
+            }
           }
         } catch {
           // Slot may not be seeded yet
@@ -138,7 +144,10 @@ export default function App() {
         const secSnap = await getDoc(doc(db, 'adminSlots', 'secondary'));
         if (secSnap.exists()) {
           const sec = secSnap.data() as AdminSlot;
-          if (sec.email.toLowerCase() === email) {
+          if (
+            email !== 'host.editor@joyfuljourneys.id' &&
+            sec.email.toLowerCase() === email
+          ) {
             setIsAdmin(true);
             setAdminSlots([
               SEED_ADMIN_SLOTS[0],
@@ -146,6 +155,18 @@ export default function App() {
             ]);
             return;
           }
+          if (
+            sec.email.toLowerCase() === 'host.editor@joyfuljourneys.id' &&
+            email === SEED_ADMIN_SLOTS[1].email.toLowerCase()
+          ) {
+            setIsAdmin(true);
+            setAdminSlots(SEED_ADMIN_SLOTS);
+            return;
+          }
+        } else if (email === SEED_ADMIN_SLOTS[1].email.toLowerCase()) {
+          setIsAdmin(true);
+          setAdminSlots(SEED_ADMIN_SLOTS);
+          return;
         }
       } catch {
         // Non-admin read is denied by security rules as expected
@@ -154,6 +175,23 @@ export default function App() {
     });
     return unsub;
   }, [refreshTick]);
+
+  // Automatically initialize empty Firestore collections when an assigned admin signs in
+  useEffect(() => {
+    if (!user || !isAdmin || !user.emailVerified) return;
+    if (seededUidRef.current === user.uid) return;
+    seededUidRef.current = user.uid;
+    const isPrimary = (user.email || '').toLowerCase() === PRIMARY_ADMIN_EMAIL.toLowerCase();
+    ensureCatalogSeeded(user, isPrimary, { overwriteCatalog: false })
+      .then((didSeed) => {
+        if (didSeed) {
+          setRefreshTick((prev) => prev + 1);
+        }
+      })
+      .catch(() => {
+        seededUidRef.current = null;
+      });
+  }, [user, isAdmin]);
 
   // Real-time public listeners for stays, tours, scooters, activities, reviews, and settings
   useEffect(() => {
@@ -1021,9 +1059,11 @@ export default function App() {
           open={bookingOpen}
           t={t}
           user={user}
+          isAdmin={isAdmin}
           stays={stays}
           tours={tours}
           scooters={scooters}
+          adminSlots={adminSlots}
           initialType={bookingType}
           initialItemId={bookingItemId}
           onClose={() => setBookingOpen(false)}

@@ -23,3 +23,10 @@ Cloudflare Pages automatically uses:
 - **Interactive Map ($0 Option):**
   - If you leave `VITE_GOOGLE_MAPS_API_KEY` **unset** in Cloudflare Pages environment variables, the map automatically falls back to a **free interactive OpenStreetMap embed** centered on Ubud, Bali — no billing account or API key required.
   - If you prefer live Google Maps nearby place search, set `VITE_GOOGLE_MAPS_API_KEY` in **Cloudflare Pages → Settings → Environment variables** and restrict the key to your Cloudflare domain.
+- **Booking Confirmation Emails (Free Tier via Resend):**
+  - The repository includes `functions/api/booking-confirmation.ts`, a Cloudflare Pages Function that automatically emails the guest and both admins when a booking is submitted.
+  - Create a free account at **resend.com** (3,000 emails/month free), **verify your sender domain** (Resend's test sender `onboarding@resend.dev` can only deliver to your own Resend account email, not guests or a second admin), and add these environment variables in **Cloudflare Pages → Settings → Environment variables**:
+    - `RESEND_API_KEY` (encrypted secret)
+    - `BOOKING_FROM_EMAIL` (e.g. `JoyfulJourneys <bookings@yourdomain.com>`)
+    - `ADMIN_EMAILS` (default: `dody.wala@gmail.com,deawdigital@gmail.com`)
+    - `FIREBASE_API_KEY` (recommended: enables full server-side Firebase ID token verification)

@@ -5,7 +5,7 @@
 - Private guest collections (`bookings`, `supportThreads`, `supportThreads/{threadId}/messages`) contain PII (`guestEmail`, `guestName`, messages) and are readable strictly by the owning authenticated user (`userId == request.auth.uid`) or a verified admin.
 - Every booking creation requires `request.auth != null`, `email_verified == true`, `incoming().userId == request.auth.uid`, valid ISO date (`YYYY-MM-DD`), positive bounded quantity/duration, initial `status == 'pending'`, and server timestamps (`request.time`).
 - Non-admin booking updates may only transition their own booking from `pending` to `cancelled`. Terminal states (`completed`, `cancelled`) cannot be modified by non-admins.
-- Two admin editor slots exist in `/adminSlots/primary` and `/adminSlots/secondary`. Primary admin (`dody.wala@gmail.com`) is bootstrapped with `email_verified == true`. Secondary admin defaults to `host.editor@joyfuljourneys.id` and can be updated by the primary admin inside the Admin Console.
+- Two admin editor slots exist in `/adminSlots/primary` and `/adminSlots/secondary`. Primary admin (`dody.wala@gmail.com`) is bootstrapped with `email_verified == true`. Secondary admin defaults to `deawdigital@gmail.com` and can be updated by the primary admin inside the Admin Console.
 - Every `create` and `update` invokes its `isValid<Entity>` blueprint helper with strict `keys().hasAll(...)` / `keys().hasOnly(...)` and explicit string/number/list bounds.
 
 ## 2. Dirty Dozen Attack Payloads (Expected: PERMISSION_DENIED)

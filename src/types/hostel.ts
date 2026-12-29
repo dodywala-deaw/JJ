@@ -75,6 +75,7 @@ export interface Booking {
   totalUsd: number;
   notes: string;
   status: BookingStatus;
+  confirmationCode?: string;
   createdAt?: { seconds: number };
   updatedAt?: { seconds: number };
 }
