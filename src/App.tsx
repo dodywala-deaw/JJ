@@ -47,6 +47,7 @@ import { MyBookingsModal } from './components/MyBookingsModal';
 import { ReviewSection } from './components/ReviewSection';
 import { SupportChatWidget } from './components/SupportChatWidget';
 import { AdminConsoleModal } from './components/AdminConsoleModal';
+import { IDLE_COPY, IdleSessionGuard } from './components/IdleSessionGuard';
 
 const MAPS_API_KEY = (import.meta.env.VITE_GOOGLE_MAPS_API_KEY as string) || '';
 
@@ -69,6 +70,7 @@ export default function App() {
   const [isAdmin, setIsAdmin] = useState(false);
   const [adminSlots, setAdminSlots] = useState<AdminSlot[]>(SEED_ADMIN_SLOTS);
   const [authError, setAuthError] = useState<string | null>(null);
+  const [idleLoggedOut, setIdleLoggedOut] = useState(false);
   const seededUidRef = useRef<string | null>(null);
 
   // Live Firestore catalog (defaults smoothly to SEED_* until synced)
@@ -274,6 +276,7 @@ export default function App() {
 
   const handleSignIn = useCallback(async () => {
     setAuthError(null);
+    setIdleLoggedOut(false);
     try {
       await signInWithPopup(auth, googleProvider);
     } catch (err) {
@@ -313,9 +316,25 @@ export default function App() {
   }, []);
 
   const handleSignOut = useCallback(async () => {
-    await signOut(auth);
+    setIdleLoggedOut(false);
+    try {
+      await signOut(auth);
+    } catch {
+      // ignore transient sign-out errors and clear protected UI state
+    }
     setAdminOpen(false);
     setMyBookingsOpen(false);
+  }, []);
+
+  const handleAutoSignOut = useCallback(async () => {
+    try {
+      await signOut(auth);
+    } catch {
+      // ignore transient sign-out errors and clear protected UI state
+    }
+    setAdminOpen(false);
+    setMyBookingsOpen(false);
+    setIdleLoggedOut(true);
   }, []);
 
   const openBooking = useCallback((type: BookingItemType, itemId?: string) => {
@@ -463,6 +482,32 @@ export default function App() {
 
               {authError && (
                 <p className="mb-6 text-xs font-medium text-red-700">{authError}</p>
+              )}
+
+              {idleLoggedOut && !user && (
+                <div
+                  role="status"
+                  className="mb-6 flex flex-wrap items-center justify-between gap-3 rounded-xl border border-amber-200 bg-amber-50 px-4 py-3 text-xs text-amber-950"
+                >
+                  <span>{IDLE_COPY[locale].loggedOutNotice}</span>
+                  <div className="flex items-center gap-3">
+                    <button
+                      type="button"
+                      onClick={() => void handleSignIn()}
+                      className="font-semibold text-[#14532D] hover:underline whitespace-nowrap"
+                    >
+                      {IDLE_COPY[locale].signInAgain}
+                    </button>
+                    <button
+                      type="button"
+                      aria-label={IDLE_COPY[locale].dismiss}
+                      onClick={() => setIdleLoggedOut(false)}
+                      className="p-0.5 text-amber-800 hover:text-amber-950"
+                    >
+                      <X className="w-3.5 h-3.5" aria-hidden="true" />
+                    </button>
+                  </div>
+                </div>
               )}
 
               {/* Balanced 2-column hero split */}
@@ -1121,6 +1166,14 @@ export default function App() {
           user={user}
           phoneDisplay={settings.phoneDisplay}
           onSignIn={() => void handleSignIn()}
+        />
+
+        {/* Standard inactivity auto sign-out with countdown warning */}
+        <IdleSessionGuard
+          isSignedIn={Boolean(user)}
+          locale={locale}
+          onAutoSignOut={handleAutoSignOut}
+          onManualSignOut={handleSignOut}
         />
       </div>
   );
