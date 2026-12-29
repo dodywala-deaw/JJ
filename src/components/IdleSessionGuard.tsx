@@ -5,8 +5,8 @@ import type { Locale } from '../types/hostel';
 const STORAGE_KEY = 'jj_last_activity';
 const ACTIVITY_THROTTLE_MS = 5000;
 
-export const DEFAULT_IDLE_TIMEOUT_MS = 15 * 60 * 1000; // 15 minutes
-export const DEFAULT_WARNING_DURATION_MS = 2 * 60 * 1000; // 2-minute warning
+export const DEFAULT_IDLE_TIMEOUT_MS = 6 * 60 * 1000; // 5 minutes inactive + 1-minute countdown
+export const DEFAULT_WARNING_DURATION_MS = 1 * 60 * 1000; // 1-minute warning
 
 export interface IdleCopy {
   title: string;

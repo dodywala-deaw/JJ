@@ -153,7 +153,15 @@ export function BookingModal({
 
   const handleSubmit = async (e: FormEvent) => {
     e.preventDefault();
-    if (!user || !currentItem || submittingRef.current) return;
+    if (!user || submittingRef.current) return;
+    if (!user.emailVerified) {
+      setError('Please sign in with a verified Google account to complete your booking.');
+      return;
+    }
+    if (!currentItem) {
+      setError('Please choose a room, tour, or scooter to reserve.');
+      return;
+    }
     if (currentItem.available < quantity) {
       setError(t.booking.noAvailability);
       return;
@@ -196,7 +204,11 @@ export function BookingModal({
 
     try {
       if (isAdmin) {
-        await ensureBookingItemExists(itemType, currentItem.id);
+        try {
+          await ensureBookingItemExists(itemType, currentItem.id);
+        } catch {
+          // Proceed to transaction so existing catalog items can still be booked
+        }
       }
 
       await runTransaction(db, async (tx) => {
@@ -264,12 +276,21 @@ export function BookingModal({
           setEmailStatus('failed');
         });
     } catch (err) {
+      const code =
+        typeof err === 'object' && err !== null && 'code' in err
+          ? String((err as { code?: unknown }).code || '')
+          : '';
       const msg = err instanceof Error ? err.message : String(err);
-      if (msg.includes('permission') || msg.includes('PERMISSION_DENIED')) {
-        console.error('Booking permission error', msg);
-        setError('Unable to save booking right now. Please sign out, sign back in with a verified Google account, and try again.');
+      if (code === 'permission-denied' || msg.includes('permission') || msg.includes('PERMISSION_DENIED')) {
+        console.error('Booking permission error', code, msg);
+        setError(
+          `Unable to save booking (${code || 'permission-denied'}). Please sign out, sign back in with a verified Google account, and try again.`
+        );
+      } else if (code) {
+        console.error('Booking error', code, msg);
+        setError(`Could not complete booking (${code}): ${msg}`);
       } else {
-        setError(msg);
+        setError(msg || 'Could not complete booking. Please try again.');
       }
     } finally {
       submittingRef.current = false;

@@ -317,6 +317,7 @@ export default function App() {
 
   const handleSignOut = useCallback(async () => {
     setIdleLoggedOut(false);
+    setIsAdmin(false);
     try {
       await signOut(auth);
     } catch {
@@ -327,6 +328,7 @@ export default function App() {
   }, []);
 
   const handleAutoSignOut = useCallback(async () => {
+    setIsAdmin(false);
     try {
       await signOut(auth);
     } catch {
@@ -1085,6 +1087,17 @@ export default function App() {
               <div className="text-xs text-[#A8BFAF] space-y-1">
                 <p>© {new Date().getFullYear()} {t.footer.rights}</p>
                 <p>{t.footer.mapsNotice}</p>
+                <p>
+                  Developed by{' '}
+                  <a
+                    href="https://deawdigital.com"
+                    target="_blank"
+                    rel="noopener noreferrer"
+                    className="font-medium text-[#E5EFE8] underline underline-offset-2 hover:text-[#FBBF24] transition-colors"
+                  >
+                    DEAW
+                  </a>
+                </p>
               </div>
             </div>
           </div>
