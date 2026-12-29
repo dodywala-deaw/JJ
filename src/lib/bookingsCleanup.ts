@@ -1,124 +1,149 @@
 import {
   collection,
   doc,
-  getDoc,
   getDocs,
   serverTimestamp,
   writeBatch,
 } from 'firebase/firestore';
 import { db } from './firebase';
-import type { Booking, BookingItemType } from '../types/hostel';
+import { SEED_SCOOTERS, SEED_STAYS, SEED_TOURS } from '../data/seedData';
+import type { Booking } from '../types/hostel';
 
-export interface ClearBookingsResult {
+export interface WipeBookingsResult {
   deletedCount: number;
-  keptCount: number;
-  restoredItemsCount: number;
+  resetItemsCount: number;
   keptRows: Booking[];
 }
 
-export async function clearOldestBookingsAndRestoreStock(
-  fraction = 0.8
-): Promise<ClearBookingsResult> {
-  const snap = await getDocs(collection(db, 'bookings'));
-  const sortedOldestFirst = snap.docs
-    .map((d) => ({
-      id: d.id,
-      data: d.data() as Omit<Booking, 'id'>,
-    }))
-    .sort((a, b) => (a.data.createdAt?.seconds || 0) - (b.data.createdAt?.seconds || 0));
+export async function wipeAllBookingsAndResetStock(): Promise<WipeBookingsResult> {
+  // 1. Delete every booking document in chunks (<= 400 per batch)
+  const bookingsSnap = await getDocs(collection(db, 'bookings'));
+  const bookingIds = bookingsSnap.docs.map((d) => d.id);
 
-  if (sortedOldestFirst.length === 0) {
-    return { deletedCount: 0, keptCount: 0, restoredItemsCount: 0, keptRows: [] };
-  }
-
-  const deleteCount =
-    sortedOldestFirst.length === 1
-      ? 1
-      : Math.min(sortedOldestFirst.length - 1, Math.round(sortedOldestFirst.length * fraction));
-  const toDelete = sortedOldestFirst.slice(0, deleteCount);
-
-  // Sum freed units/spots per catalog item from the bookings being removed
-  const freedByKey = new Map<string, { itemType: BookingItemType; itemId: string; qty: number }>();
-  toDelete.forEach((row) => {
-    const qty = Number(row.data.quantity);
-    if (!Number.isFinite(qty) || qty <= 0) return;
-    if (
-      row.data.itemType !== 'stay' &&
-      row.data.itemType !== 'tour' &&
-      row.data.itemType !== 'scooter'
-    ) {
-      return;
-    }
-    if (!row.data.itemId) return;
-    const key = `${row.data.itemType}:${row.data.itemId}`;
-    const existing = freedByKey.get(key);
-    if (existing) {
-      existing.qty += Math.floor(qty);
-    } else {
-      freedByKey.set(key, {
-        itemType: row.data.itemType,
-        itemId: row.data.itemId,
-        qty: Math.floor(qty),
-      });
-    }
-  });
-
-  // Prepare clamped stock updates for existing catalog documents
-  const stockUpdates: {
-    colName: 'stays' | 'tours' | 'scooters';
-    itemId: string;
-    field: 'availableUnits' | 'spotsLeft';
-    nextVal: number;
-  }[] = [];
-
-  for (const entry of freedByKey.values()) {
-    const colName =
-      entry.itemType === 'stay' ? 'stays' : entry.itemType === 'tour' ? 'tours' : 'scooters';
-    const field = entry.itemType === 'tour' ? 'spotsLeft' : 'availableUnits';
-    const maxField = entry.itemType === 'tour' ? 'maxSpots' : 'totalUnits';
-    const itemSnap = await getDoc(doc(db, colName, entry.itemId));
-    if (!itemSnap.exists()) continue;
-    const itemData = itemSnap.data();
-    const currentAvail = Number(itemData[field] ?? 0);
-    const maxVal = Number(itemData[maxField] ?? currentAvail);
-    if (!Number.isFinite(currentAvail) || !Number.isFinite(maxVal) || maxVal < 1) continue;
-    const nextVal = Math.max(0, Math.min(maxVal, Math.floor(currentAvail + entry.qty)));
-    if (nextVal !== currentAvail) {
-      stockUpdates.push({ colName, itemId: entry.itemId, field, nextVal });
-    }
-  }
-
-  // Delete bookings in chunks (<= 400 per batch)
-  for (let i = 0; i < toDelete.length; i += 400) {
+  for (let i = 0; i < bookingIds.length; i += 400) {
     const batch = writeBatch(db);
-    toDelete.slice(i, i + 400).forEach((row) => {
-      batch.delete(doc(db, 'bookings', row.id));
+    bookingIds.slice(i, i + 400).forEach((id) => {
+      batch.delete(doc(db, 'bookings', id));
     });
     await batch.commit();
   }
 
-  // Apply stock restoration in one batch
-  if (stockUpdates.length > 0) {
-    const stockBatch = writeBatch(db);
-    stockUpdates.forEach((u) => {
-      stockBatch.update(doc(db, u.colName, u.itemId), {
-        [u.field]: u.nextVal,
+  // 2. Restore every stay, tour, and scooter back to full availability
+  const [staysSnap, toursSnap, scootersSnap] = await Promise.all([
+    getDocs(collection(db, 'stays')),
+    getDocs(collection(db, 'tours')),
+    getDocs(collection(db, 'scooters')),
+  ]);
+
+  const stockBatch = writeBatch(db);
+  let resetItemsCount = 0;
+
+  const stayIds = new Set(staysSnap.docs.map((d) => d.id));
+  staysSnap.docs.forEach((d) => {
+    const seed = SEED_STAYS.find((s) => s.id === d.id);
+    if (seed) {
+      stockBatch.set(doc(db, 'stays', d.id), {
+        ...seed,
+        availableUnits: seed.totalUnits,
         updatedAt: serverTimestamp(),
       });
-    });
+      resetItemsCount += 1;
+    } else {
+      const data = d.data();
+      const total = Number(data.totalUnits);
+      if (Number.isFinite(total) && total >= 1) {
+        stockBatch.update(doc(db, 'stays', d.id), {
+          availableUnits: Math.floor(total),
+          updatedAt: serverTimestamp(),
+        });
+        resetItemsCount += 1;
+      }
+    }
+  });
+  SEED_STAYS.forEach((seed) => {
+    if (!stayIds.has(seed.id)) {
+      stockBatch.set(doc(db, 'stays', seed.id), {
+        ...seed,
+        availableUnits: seed.totalUnits,
+        updatedAt: serverTimestamp(),
+      });
+      resetItemsCount += 1;
+    }
+  });
+
+  const tourIds = new Set(toursSnap.docs.map((d) => d.id));
+  toursSnap.docs.forEach((d) => {
+    const seed = SEED_TOURS.find((tr) => tr.id === d.id);
+    if (seed) {
+      stockBatch.set(doc(db, 'tours', d.id), {
+        ...seed,
+        spotsLeft: seed.maxSpots,
+        updatedAt: serverTimestamp(),
+      });
+      resetItemsCount += 1;
+    } else {
+      const data = d.data();
+      const maxSpots = Number(data.maxSpots);
+      if (Number.isFinite(maxSpots) && maxSpots >= 1) {
+        stockBatch.update(doc(db, 'tours', d.id), {
+          spotsLeft: Math.floor(maxSpots),
+          updatedAt: serverTimestamp(),
+        });
+        resetItemsCount += 1;
+      }
+    }
+  });
+  SEED_TOURS.forEach((seed) => {
+    if (!tourIds.has(seed.id)) {
+      stockBatch.set(doc(db, 'tours', seed.id), {
+        ...seed,
+        spotsLeft: seed.maxSpots,
+        updatedAt: serverTimestamp(),
+      });
+      resetItemsCount += 1;
+    }
+  });
+
+  const scooterIds = new Set(scootersSnap.docs.map((d) => d.id));
+  scootersSnap.docs.forEach((d) => {
+    const seed = SEED_SCOOTERS.find((sc) => sc.id === d.id);
+    if (seed) {
+      stockBatch.set(doc(db, 'scooters', d.id), {
+        ...seed,
+        availableUnits: seed.totalUnits,
+        updatedAt: serverTimestamp(),
+      });
+      resetItemsCount += 1;
+    } else {
+      const data = d.data();
+      const total = Number(data.totalUnits);
+      if (Number.isFinite(total) && total >= 1) {
+        stockBatch.update(doc(db, 'scooters', d.id), {
+          availableUnits: Math.floor(total),
+          updatedAt: serverTimestamp(),
+        });
+        resetItemsCount += 1;
+      }
+    }
+  });
+  SEED_SCOOTERS.forEach((seed) => {
+    if (!scooterIds.has(seed.id)) {
+      stockBatch.set(doc(db, 'scooters', seed.id), {
+        ...seed,
+        availableUnits: seed.totalUnits,
+        updatedAt: serverTimestamp(),
+      });
+      resetItemsCount += 1;
+    }
+  });
+
+  if (resetItemsCount > 0) {
     await stockBatch.commit();
   }
 
-  const keptRows = sortedOldestFirst
-    .slice(deleteCount)
-    .reverse()
-    .slice(0, 50)
-    .map((row) => ({ id: row.id, ...row.data }));
-
   return {
-    deletedCount: toDelete.length,
-    keptCount: sortedOldestFirst.length - deleteCount,
-    restoredItemsCount: stockUpdates.length,
-    keptRows,
+    deletedCount: bookingIds.length,
+    resetItemsCount,
+    keptRows: [],
   };
 }

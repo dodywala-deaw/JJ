@@ -12,7 +12,7 @@ import {
 import { ChevronRight, Globe, ShieldCheck, X } from 'lucide-react';
 import { auth, db, googleProvider } from './lib/firebase';
 import { ensureCatalogSeeded } from './lib/seedCatalog';
-import { clearOldestBookingsAndRestoreStock } from './lib/bookingsCleanup';
+import { wipeAllBookingsAndResetStock } from './lib/bookingsCleanup';
 import {
   GALLERY_ITEMS,
   IMAGE_MAP,
@@ -353,19 +353,15 @@ export default function App() {
     setClearing80(true);
     setClearNotice(null);
     try {
-      const result = await clearOldestBookingsAndRestoreStock(0.8);
+      const result = await wipeAllBookingsAndResetStock();
       setConfirmClear80(false);
-      if (result.deletedCount === 0) {
-        setClearNotice('No bookings found to clear.');
-        return;
-      }
       setRefreshTick((prev) => prev + 1);
       setClearNotice(
-        `Cleared ${result.deletedCount} oldest booking(s), kept ${result.keptCount} newest, and restored availability on ${result.restoredItemsCount} item(s).`
+        `Wiped ${result.deletedCount} booking(s) and reset ${result.resetItemsCount} stay/tour/scooter item(s) to full availability.`
       );
     } catch (err) {
       const msg = err instanceof Error ? err.message : 'Unable to clear bookings.';
-      setClearNotice(`Could not clear bookings: ${msg}`);
+      setClearNotice(`Could not wipe bookings: ${msg}`);
     } finally {
       setClearing80(false);
     }
@@ -508,7 +504,7 @@ export default function App() {
                               onClick={() => void handleQuickClear80()}
                               className="px-2 py-0.5 rounded bg-red-700 text-white font-semibold hover:bg-red-800 disabled:opacity-50"
                             >
-                              {clearing80 ? 'Clearing...' : 'Confirm 80%'}
+                              {clearing80 ? 'Wiping...' : 'Confirm wipe all'}
                             </button>
                             <button
                               type="button"
@@ -528,7 +524,7 @@ export default function App() {
                             }}
                             className="px-2 py-0.5 rounded border border-red-200 bg-red-50 text-red-700 font-semibold hover:bg-red-100 whitespace-nowrap"
                           >
-                            Clear 80%
+                            Wipe bookings
                           </button>
                         ))}
                       <button

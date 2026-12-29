@@ -17,7 +17,7 @@ import {
 import type { User } from 'firebase/auth';
 import { db, handleFirestoreError, OperationType } from '../lib/firebase';
 import { ensureCatalogSeeded } from '../lib/seedCatalog';
-import { clearOldestBookingsAndRestoreStock } from '../lib/bookingsCleanup';
+import { wipeAllBookingsAndResetStock } from '../lib/bookingsCleanup';
 import { getBookingConfirmationCode } from '../lib/bookingConfirmation';
 import { PRIMARY_ADMIN_EMAIL } from '../data/seedData';
 import type {
@@ -325,20 +325,16 @@ export function AdminConsoleModal({
   const handleClearOldestBookings = async () => {
     setBusy(true);
     try {
-      const result = await clearOldestBookingsAndRestoreStock(0.8);
+      const result = await wipeAllBookingsAndResetStock();
       setConfirmClearBookings(false);
-      if (result.deletedCount === 0) {
-        flash('No bookings to clear.');
-        return;
-      }
       setBookings(result.keptRows);
       onRefresh();
       flash(
-        `Cleared ${result.deletedCount} oldest booking(s), kept ${result.keptCount} newest, and restored availability on ${result.restoredItemsCount} item(s).`
+        `Wiped ${result.deletedCount} booking(s) and reset ${result.resetItemsCount} stay/tour/scooter item(s) to full availability.`
       );
     } catch (err) {
-      const msg = err instanceof Error ? err.message : 'Unable to clear bookings.';
-      flash(`Clear failed: ${msg}`);
+      const msg = err instanceof Error ? err.message : 'Unable to wipe bookings.';
+      flash(`Wipe failed: ${msg}`);
     } finally {
       setBusy(false);
     }
@@ -531,8 +527,8 @@ export function AdminConsoleModal({
                 </p>
                 {confirmClearBookings ? (
                   <div className="flex flex-wrap items-center gap-2">
-                    <span className="text-xs font-medium text-red-700 tabular-nums">
-                      Delete oldest 80% ({bookings.length === 1 ? 1 : Math.min(bookings.length - 1, Math.round(bookings.length * 0.8))})?
+                    <span className="text-xs font-medium text-red-700">
+                      Wipe ALL bookings &amp; reset full stock?
                     </span>
                     <button
                       type="button"
@@ -540,7 +536,7 @@ export function AdminConsoleModal({
                       onClick={() => void handleClearOldestBookings()}
                       className="px-3 py-1.5 rounded-lg bg-red-700 text-white text-xs font-medium hover:bg-red-800 disabled:opacity-50"
                     >
-                      {busy ? 'Clearing...' : 'Confirm delete'}
+                      {busy ? 'Wiping...' : 'Confirm wipe all'}
                     </button>
                     <button
                       type="button"
@@ -554,11 +550,10 @@ export function AdminConsoleModal({
                 ) : (
                   <button
                     type="button"
-                    disabled={bookings.length === 0}
                     onClick={() => setConfirmClearBookings(true)}
-                    className="px-3 py-1.5 rounded-lg border border-red-200 bg-red-50 text-red-700 text-xs font-medium hover:bg-red-100 disabled:opacity-40"
+                    className="px-3 py-1.5 rounded-lg border border-red-200 bg-red-50 text-red-700 text-xs font-medium hover:bg-red-100"
                   >
-                    Clear oldest 80%
+                    Wipe all bookings
                   </button>
                 )}
               </div>
