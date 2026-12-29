@@ -68,6 +68,7 @@ export function BookingModal({
     'idle' | 'sending' | 'sent' | 'not_configured' | 'failed'
   >('idle');
   const [sentRecipients, setSentRecipients] = useState<string[]>([]);
+  const [emailErrorDetail, setEmailErrorDetail] = useState<string | null>(null);
   const [copiedCode, setCopiedCode] = useState(false);
   const wasOpenRef = useRef(false);
   const dispatchIdRef = useRef(0);
@@ -82,6 +83,7 @@ export function BookingModal({
     setSuccess(false);
     setConfirmedBooking(null);
     setSentRecipients([]);
+    setEmailErrorDetail(null);
     setEmailStatus('idle');
     setCopiedCode(false);
     setError(null);
@@ -237,6 +239,7 @@ export function BookingModal({
       const dispatchId = ++dispatchIdRef.current;
       setConfirmedBooking(payload);
       setSentRecipients([]);
+      setEmailErrorDetail(null);
       setSuccess(true);
       onBooked();
 
@@ -248,11 +251,14 @@ export function BookingModal({
           if (dispatchIdRef.current !== dispatchId) return;
           if (res.status === 'sent') {
             setSentRecipients(res.recipients);
+          } else if (res.status === 'failed') {
+            setEmailErrorDetail(res.detail || res.reason || 'Email delivery failed.');
           }
           setEmailStatus(res.status);
         })
         .catch(() => {
           if (dispatchIdRef.current !== dispatchId) return;
+          setEmailErrorDetail('Unable to reach the email service.');
           setEmailStatus('failed');
         });
     } catch (err) {
@@ -388,9 +394,15 @@ export function BookingModal({
                 )}
                 {(emailStatus === 'not_configured' || emailStatus === 'failed') && (
                   <div className="space-y-2.5">
-                    <p>
-                      Automatic email delivery is ready once <span className="font-mono">RESEND_API_KEY</span> is added in Cloudflare Pages. You can also send a confirmation copy right now:
-                    </p>
+                    {emailStatus === 'failed' ? (
+                      <p className="text-red-700">
+                        Email could not be sent automatically: {emailErrorDetail || 'Email provider rejected the request.'}
+                      </p>
+                    ) : (
+                      <p>
+                        Automatic email delivery is ready once <span className="font-mono">RESEND_API_KEY</span> is added in Cloudflare Worker Variables and Secrets.
+                      </p>
+                    )}
                     <a
                       href={buildConfirmationMailtoHref(confirmedBooking, adminEmails)}
                       className="inline-flex items-center gap-1.5 px-3.5 py-2 rounded-lg border border-[#14532D] text-[#14532D] text-xs font-medium hover:bg-[#E5EFE8] transition-colors"

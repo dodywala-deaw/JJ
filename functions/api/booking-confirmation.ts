@@ -78,7 +78,9 @@ function decodeJwtPayload(token: string): Record<string, unknown> | null {
     if (!part) return null;
     const base64 = part.replace(/-/g, '+').replace(/_/g, '/');
     const padded = base64 + '='.repeat((4 - (base64.length % 4)) % 4);
-    const json = atob(padded);
+    const binary = atob(padded);
+    const bytes = Uint8Array.from(binary, (ch) => ch.charCodeAt(0));
+    const json = new TextDecoder().decode(bytes);
     return JSON.parse(json) as Record<string, unknown>;
   } catch {
     return null;
@@ -130,7 +132,11 @@ export async function onRequestPost(context: {
     env.FIREBASE_API_KEY
   );
   if (!isAuthed) {
-    return jsonResponse({ sent: false, reason: 'unauthorized' }, 401);
+    console.error('booking-confirmation rejected: unauthorized');
+    return jsonResponse(
+      { sent: false, reason: 'unauthorized', detail: 'Please sign in with a verified Google account.' },
+      401
+    );
   }
 
   let body: unknown;
@@ -233,8 +239,27 @@ export async function onRequestPost(context: {
     });
 
     if (!resendRes.ok) {
+      let providerMessage = '';
+      try {
+        const errBody = (await resendRes.json()) as { message?: unknown };
+        if (typeof errBody.message === 'string') {
+          providerMessage = errBody.message.slice(0, 220);
+        }
+      } catch {
+        // ignore parse errors
+      }
+      console.error('Resend error', resendRes.status, providerMessage, 'from:', fromEmail);
+      const isTestSender = fromEmail.toLowerCase().includes('onboarding@resend.dev');
+      const hint =
+        isTestSender && (resendRes.status === 403 || resendRes.status === 422)
+          ? ' (Verify a domain in Resend and update BOOKING_FROM_EMAIL so guests and both admins can receive emails.)'
+          : '';
       return jsonResponse(
-        { sent: false, reason: `provider_error_${resendRes.status}` },
+        {
+          sent: false,
+          reason: `provider_error_${resendRes.status}`,
+          detail: `${providerMessage || `Email provider returned HTTP ${resendRes.status}`}${hint}`,
+        },
         502
       );
     }
@@ -243,7 +268,9 @@ export async function onRequestPost(context: {
       sent: true,
       recipients: [guestEmail, ...ccAdmins],
     });
-  } catch {
-    return jsonResponse({ sent: false, reason: 'provider_error' }, 502);
+  } catch (err) {
+    const message = err instanceof Error ? err.message.slice(0, 160) : 'Network error';
+    console.error('Resend request failed', message);
+    return jsonResponse({ sent: false, reason: 'provider_error', detail: message }, 502);
   }
 }

@@ -18,7 +18,7 @@ export interface BookingEmailPayload {
 export type EmailDispatchResult =
   | { status: 'sent'; recipients: string[] }
   | { status: 'not_configured' }
-  | { status: 'failed'; reason?: string };
+  | { status: 'failed'; reason?: string; detail?: string };
 
 export function generateConfirmationCode(date: Date = new Date()): string {
   const y = date.getFullYear();
@@ -70,6 +70,7 @@ export async function requestBookingEmails(
     const data = (await res.json()) as {
       sent?: boolean;
       reason?: string;
+      detail?: string;
       recipients?: string[];
     };
 
@@ -79,7 +80,7 @@ export async function requestBookingEmails(
     if (data.reason === 'not_configured') {
       return { status: 'not_configured' };
     }
-    return { status: 'failed', reason: data.reason };
+    return { status: 'failed', reason: data.reason, detail: data.detail };
   } catch {
     return { status: 'not_configured' };
   }

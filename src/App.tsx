@@ -1,6 +1,6 @@
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import { APIProvider } from '@vis.gl/react-google-maps';
-import { onAuthStateChanged, signInWithPopup, signOut, type User } from 'firebase/auth';
+import { onAuthStateChanged, signInWithPopup, signInWithRedirect, signOut, type User } from 'firebase/auth';
 import {
   collection,
   doc,
@@ -285,10 +285,38 @@ export default function App() {
     try {
       await signInWithPopup(auth, googleProvider);
     } catch (err) {
-      const msg = err instanceof Error ? err.message : 'Unable to sign in right now.';
-      if (!msg.includes('popup-closed-by-user')) {
-        setAuthError('Sign-in could not be completed. Please try again.');
+      const code =
+        typeof err === 'object' && err !== null && 'code' in err
+          ? String((err as { code?: unknown }).code || '')
+          : '';
+      const msg = err instanceof Error ? err.message : '';
+      if (code === 'auth/popup-closed-by-user' || msg.includes('popup-closed-by-user')) {
+        return;
       }
+      if (code === 'auth/unauthorized-domain' || msg.includes('unauthorized-domain')) {
+        setAuthError(
+          `This domain (${window.location.hostname}) is not authorized for Google Sign-In yet. Add it in Firebase Console → Authentication → Settings → Authorized domains.`
+        );
+        return;
+      }
+      if (code === 'auth/popup-blocked' || msg.includes('popup-blocked')) {
+        try {
+          await signInWithRedirect(auth, googleProvider);
+          return;
+        } catch {
+          setAuthError('Pop-up was blocked by your browser. Please allow pop-ups and try again.');
+          return;
+        }
+      }
+      if (code === 'auth/operation-not-allowed') {
+        setAuthError('Google Sign-In is not enabled in Firebase Authentication settings.');
+        return;
+      }
+      setAuthError(
+        code
+          ? `Sign-in could not be completed (${code}). Please try again.`
+          : 'Sign-in could not be completed. Please try again.'
+      );
     }
   }, []);
 
