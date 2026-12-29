@@ -5,15 +5,14 @@ import {
   collection,
   doc,
   getDoc,
-  getDocs,
   limit,
   onSnapshot,
   query,
-  writeBatch,
 } from 'firebase/firestore';
 import { ChevronRight, Globe, ShieldCheck, X } from 'lucide-react';
 import { auth, db, googleProvider } from './lib/firebase';
 import { ensureCatalogSeeded } from './lib/seedCatalog';
+import { clearOldestBookingsAndRestoreStock } from './lib/bookingsCleanup';
 import {
   GALLERY_ITEMS,
   IMAGE_MAP,
@@ -354,38 +353,15 @@ export default function App() {
     setClearing80(true);
     setClearNotice(null);
     try {
-      const snap = await getDocs(collection(db, 'bookings'));
-      const sortedOldestFirst = snap.docs
-        .map((d) => ({
-          id: d.id,
-          createdSec: Number((d.data() as { createdAt?: { seconds?: number } }).createdAt?.seconds || 0),
-        }))
-        .sort((a, b) => a.createdSec - b.createdSec);
-
-      if (sortedOldestFirst.length === 0) {
+      const result = await clearOldestBookingsAndRestoreStock(0.8);
+      setConfirmClear80(false);
+      if (result.deletedCount === 0) {
         setClearNotice('No bookings found to clear.');
-        setConfirmClear80(false);
         return;
       }
-
-      const deleteCount =
-        sortedOldestFirst.length === 1
-          ? 1
-          : Math.min(sortedOldestFirst.length - 1, Math.round(sortedOldestFirst.length * 0.8));
-      const toDelete = sortedOldestFirst.slice(0, deleteCount);
-
-      for (let i = 0; i < toDelete.length; i += 400) {
-        const batch = writeBatch(db);
-        toDelete.slice(i, i + 400).forEach((row) => {
-          batch.delete(doc(db, 'bookings', row.id));
-        });
-        await batch.commit();
-      }
-
-      setConfirmClear80(false);
       setRefreshTick((prev) => prev + 1);
       setClearNotice(
-        `Cleared ${toDelete.length} oldest booking(s). Kept ${sortedOldestFirst.length - deleteCount} newest.`
+        `Cleared ${result.deletedCount} oldest booking(s), kept ${result.keptCount} newest, and restored availability on ${result.restoredItemsCount} item(s).`
       );
     } catch (err) {
       const msg = err instanceof Error ? err.message : 'Unable to clear bookings.';

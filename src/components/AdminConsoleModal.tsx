@@ -13,11 +13,11 @@ import {
   setDoc,
   Timestamp,
   updateDoc,
-  writeBatch,
 } from 'firebase/firestore';
 import type { User } from 'firebase/auth';
 import { db, handleFirestoreError, OperationType } from '../lib/firebase';
 import { ensureCatalogSeeded } from '../lib/seedCatalog';
+import { clearOldestBookingsAndRestoreStock } from '../lib/bookingsCleanup';
 import { getBookingConfirmationCode } from '../lib/bookingConfirmation';
 import { PRIMARY_ADMIN_EMAIL } from '../data/seedData';
 import type {
@@ -325,43 +325,16 @@ export function AdminConsoleModal({
   const handleClearOldestBookings = async () => {
     setBusy(true);
     try {
-      const snap = await getDocs(collection(db, 'bookings'));
-      const sortedOldestFirst = snap.docs
-        .map((d) => ({
-          id: d.id,
-          data: d.data() as Omit<Booking, 'id'>,
-        }))
-        .sort((a, b) => (a.data.createdAt?.seconds || 0) - (b.data.createdAt?.seconds || 0));
-
-      if (sortedOldestFirst.length === 0) {
+      const result = await clearOldestBookingsAndRestoreStock(0.8);
+      setConfirmClearBookings(false);
+      if (result.deletedCount === 0) {
         flash('No bookings to clear.');
-        setConfirmClearBookings(false);
         return;
       }
-
-      const deleteCount =
-        sortedOldestFirst.length === 1
-          ? 1
-          : Math.min(sortedOldestFirst.length - 1, Math.round(sortedOldestFirst.length * 0.8));
-      const toDelete = sortedOldestFirst.slice(0, deleteCount);
-
-      for (let i = 0; i < toDelete.length; i += 400) {
-        const batch = writeBatch(db);
-        toDelete.slice(i, i + 400).forEach((row) => {
-          batch.delete(doc(db, 'bookings', row.id));
-        });
-        await batch.commit();
-      }
-
-      const keptRows = sortedOldestFirst
-        .slice(deleteCount)
-        .reverse()
-        .slice(0, 50)
-        .map((row) => ({ id: row.id, ...row.data }));
-      setBookings(keptRows);
-      setConfirmClearBookings(false);
+      setBookings(result.keptRows);
+      onRefresh();
       flash(
-        `Cleared ${toDelete.length} oldest booking(s). Kept ${sortedOldestFirst.length - deleteCount} newest.`
+        `Cleared ${result.deletedCount} oldest booking(s), kept ${result.keptCount} newest, and restored availability on ${result.restoredItemsCount} item(s).`
       );
     } catch (err) {
       const msg = err instanceof Error ? err.message : 'Unable to clear bookings.';
