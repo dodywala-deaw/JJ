@@ -57,7 +57,7 @@ export function BookingModal({
   const [startDate, setStartDate] = useState<string>(getTodayIso());
   const [daysOrNights, setDaysOrNights] = useState<number>(2);
   const [quantity, setQuantity] = useState<number>(1);
-  const [guestName, setGuestName] = useState<string>(user?.displayName || '');
+  const [guestName, setGuestName] = useState<string>('');
   const [guestEmail, setGuestEmail] = useState<string>(user?.email || '');
   const [notes, setNotes] = useState<string>('');
   const [submitting, setSubmitting] = useState(false);
@@ -86,7 +86,7 @@ export function BookingModal({
     setEmailStatus('idle');
     setCopiedCode(false);
     setError(null);
-    setGuestName(user?.displayName || '');
+    setGuestName('');
     setGuestEmail(user?.email || '');
     setNotes('');
     setStartDate(getTodayIso());
@@ -103,10 +103,9 @@ export function BookingModal({
     }
   }, [open, initialType, initialItemId, user, stays, tours, scooters]);
 
-  // If the user signs in while the modal is already open, prefill blank name/email fields only
+  // If the user signs in while the modal is already open, prefill blank email only
   useEffect(() => {
     if (!open || !user) return;
-    setGuestName((prev) => prev || user.displayName || '');
     setGuestEmail((prev) => prev || user.email || '');
   }, [open, user]);
 
