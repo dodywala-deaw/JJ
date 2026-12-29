@@ -5,9 +5,11 @@ import {
   collection,
   doc,
   getDoc,
+  getDocs,
   limit,
   onSnapshot,
   query,
+  writeBatch,
 } from 'firebase/firestore';
 import { ChevronRight, Globe, ShieldCheck, X } from 'lucide-react';
 import { auth, db, googleProvider } from './lib/firebase';
@@ -71,6 +73,9 @@ export default function App() {
   const [adminSlots, setAdminSlots] = useState<AdminSlot[]>(SEED_ADMIN_SLOTS);
   const [authError, setAuthError] = useState<string | null>(null);
   const [idleLoggedOut, setIdleLoggedOut] = useState(false);
+  const [confirmClear80, setConfirmClear80] = useState(false);
+  const [clearing80, setClearing80] = useState(false);
+  const [clearNotice, setClearNotice] = useState<string | null>(null);
   const seededUidRef = useRef<string | null>(null);
 
   // Live Firestore catalog (defaults smoothly to SEED_* until synced)
@@ -329,6 +334,7 @@ export default function App() {
 
   const handleAutoSignOut = useCallback(async () => {
     setIsAdmin(false);
+    setConfirmClear80(false);
     try {
       await signOut(auth);
     } catch {
@@ -338,6 +344,56 @@ export default function App() {
     setMyBookingsOpen(false);
     setIdleLoggedOut(true);
   }, []);
+
+  const isPrimaryAdminUser =
+    Boolean(user?.emailVerified) &&
+    (user?.email || '').toLowerCase() === PRIMARY_ADMIN_EMAIL.toLowerCase();
+
+  const handleQuickClear80 = useCallback(async () => {
+    if (!isPrimaryAdminUser || clearing80) return;
+    setClearing80(true);
+    setClearNotice(null);
+    try {
+      const snap = await getDocs(collection(db, 'bookings'));
+      const sortedOldestFirst = snap.docs
+        .map((d) => ({
+          id: d.id,
+          createdSec: Number((d.data() as { createdAt?: { seconds?: number } }).createdAt?.seconds || 0),
+        }))
+        .sort((a, b) => a.createdSec - b.createdSec);
+
+      if (sortedOldestFirst.length === 0) {
+        setClearNotice('No bookings found to clear.');
+        setConfirmClear80(false);
+        return;
+      }
+
+      const deleteCount =
+        sortedOldestFirst.length === 1
+          ? 1
+          : Math.min(sortedOldestFirst.length - 1, Math.round(sortedOldestFirst.length * 0.8));
+      const toDelete = sortedOldestFirst.slice(0, deleteCount);
+
+      for (let i = 0; i < toDelete.length; i += 400) {
+        const batch = writeBatch(db);
+        toDelete.slice(i, i + 400).forEach((row) => {
+          batch.delete(doc(db, 'bookings', row.id));
+        });
+        await batch.commit();
+      }
+
+      setConfirmClear80(false);
+      setRefreshTick((prev) => prev + 1);
+      setClearNotice(
+        `Cleared ${toDelete.length} oldest booking(s). Kept ${sortedOldestFirst.length - deleteCount} newest.`
+      );
+    } catch (err) {
+      const msg = err instanceof Error ? err.message : 'Unable to clear bookings.';
+      setClearNotice(`Could not clear bookings: ${msg}`);
+    } finally {
+      setClearing80(false);
+    }
+  }, [clearing80, isPrimaryAdminUser]);
 
   const openBooking = useCallback((type: BookingItemType, itemId?: string) => {
     setBookingType(type);
@@ -467,6 +523,38 @@ export default function App() {
                           {t.nav.admin}
                         </button>
                       )}
+                      {isPrimaryAdminUser &&
+                        (confirmClear80 ? (
+                          <span className="inline-flex items-center gap-1.5 whitespace-nowrap">
+                            <button
+                              type="button"
+                              disabled={clearing80}
+                              onClick={() => void handleQuickClear80()}
+                              className="px-2 py-0.5 rounded bg-red-700 text-white font-semibold hover:bg-red-800 disabled:opacity-50"
+                            >
+                              {clearing80 ? 'Clearing...' : 'Confirm 80%'}
+                            </button>
+                            <button
+                              type="button"
+                              disabled={clearing80}
+                              onClick={() => setConfirmClear80(false)}
+                              className="text-[#4A5E52] hover:text-[#14231B]"
+                            >
+                              Cancel
+                            </button>
+                          </span>
+                        ) : (
+                          <button
+                            type="button"
+                            onClick={() => {
+                              setClearNotice(null);
+                              setConfirmClear80(true);
+                            }}
+                            className="px-2 py-0.5 rounded border border-red-200 bg-red-50 text-red-700 font-semibold hover:bg-red-100 whitespace-nowrap"
+                          >
+                            Clear 80%
+                          </button>
+                        ))}
                       <button
                         type="button"
                         onClick={() => void handleSignOut()}
@@ -486,6 +574,23 @@ export default function App() {
                   )}
                 </div>
               </div>
+
+              {clearNotice && (
+                <div
+                  role="status"
+                  className="mb-6 flex items-center justify-between gap-3 rounded-xl border border-[#C7DACB] bg-[#F2F7F4] px-4 py-2.5 text-xs font-medium text-[#14532D]"
+                >
+                  <span>{clearNotice}</span>
+                  <button
+                    type="button"
+                    aria-label="Dismiss notice"
+                    onClick={() => setClearNotice(null)}
+                    className="p-0.5 text-[#364A3E] hover:text-[#14231B]"
+                  >
+                    <X className="w-3.5 h-3.5" aria-hidden="true" />
+                  </button>
+                </div>
+              )}
 
               {authError && (
                 <p className="mb-6 text-xs font-medium text-red-700">{authError}</p>
