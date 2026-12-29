@@ -167,6 +167,23 @@
         "updatedAt": { "type": "string", "format": "date-time" }
       },
       "required": ["welcomeNote", "deskHours", "phoneDisplay", "shuttleNote", "updatedAt"]
+    },
+    "DemoAccess": {
+      "title": "DemoAccess",
+      "description": "Time-limited, quota-capped demo booking pass granted by an admin to a prospective client email.",
+      "type": "object",
+      "properties": {
+        "email": { "type": "string", "maxLength": 160 },
+        "note": { "type": "string", "maxLength": 120 },
+        "grantedBy": { "type": "string", "maxLength": 160 },
+        "expiresAt": { "type": "string", "format": "date-time" },
+        "maxBookings": { "type": "number" },
+        "bookingsUsed": { "type": "number" },
+        "lastBookingId": { "type": "string", "maxLength": 64, "pattern": "^[a-zA-Z0-9_\\-]+$" },
+        "revoked": { "type": "boolean" },
+        "updatedAt": { "type": "string", "format": "date-time" }
+      },
+      "required": ["email", "note", "grantedBy", "expiresAt", "maxBookings", "bookingsUsed", "revoked", "updatedAt"]
     }
   },
   "firestore": {
@@ -179,6 +196,7 @@
     "/supportThreads/{threadId}": { "schema": { "$ref": "#/entities/SupportThread" }, "description": "Private customer support thread headers." },
     "/supportThreads/{threadId}/messages/{messageId}": { "schema": { "$ref": "#/entities/SupportMessage" }, "description": "Private messages within a customer support thread." },
     "/adminSlots/{slotId}": { "schema": { "$ref": "#/entities/AdminSlot" }, "description": "Two assigned editor account slots (primary and secondary)." },
-    "/settings/{settingId}": { "schema": { "$ref": "#/entities/SiteSettings" }, "description": "Public hostel front-desk info editable by the two assigned admins." }
+    "/settings/{settingId}": { "schema": { "$ref": "#/entities/SiteSettings" }, "description": "Public hostel front-desk info editable by the two assigned admins." },
+    "/demoAccess/{emailKey}": { "schema": { "$ref": "#/entities/DemoAccess" }, "description": "Time-limited client demo booking passes (default 1 hour, 5 bookings max)." }
   }
 }

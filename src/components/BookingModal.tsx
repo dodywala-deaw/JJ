@@ -1,6 +1,6 @@
 import { useEffect, useRef, useState, type FormEvent } from 'react';
-import { X, CheckCircle2, Copy, Check, Mail } from 'lucide-react';
-import { doc, runTransaction, serverTimestamp } from 'firebase/firestore';
+import { X, CheckCircle2, Copy, Check, Mail, Clock, Lock, ExternalLink } from 'lucide-react';
+import { doc, onSnapshot, runTransaction, serverTimestamp } from 'firebase/firestore';
 import type { User } from 'firebase/auth';
 import { db } from '../lib/firebase';
 import { ensureBookingItemExists } from '../lib/seedCatalog';
@@ -10,7 +10,7 @@ import {
   requestBookingEmails,
   type BookingEmailPayload,
 } from '../lib/bookingConfirmation';
-import type { AdminSlot, BookingItemType, Scooter, Stay, Tour } from '../types/hostel';
+import type { AdminSlot, BookingItemType, DemoAccessPass, Scooter, Stay, Tour } from '../types/hostel';
 import type { TranslationDict } from '../data/translations';
 
 interface BookingModalProps {
@@ -35,6 +35,21 @@ function getTodayIso(): string {
   const m = String(now.getMonth() + 1).padStart(2, '0');
   const d = String(now.getDate()).padStart(2, '0');
   return `${y}-${m}-${d}`;
+}
+
+function getPassExpiryMs(pass: DemoAccessPass): number {
+  if (!pass.expiresAt) return 0;
+  if (typeof pass.expiresAt.toMillis === 'function') return pass.expiresAt.toMillis();
+  return (pass.expiresAt.seconds || 0) * 1000;
+}
+
+function formatPassRemaining(msLeft: number): string {
+  if (msLeft <= 0) return '0m left';
+  const totalMins = Math.ceil(msLeft / 60000);
+  if (totalMins < 60) return `${totalMins}m left`;
+  const hrs = Math.floor(totalMins / 60);
+  const mins = totalMins % 60;
+  return mins > 0 ? `${hrs}h ${mins}m left` : `${hrs}h left`;
 }
 
 export function BookingModal({
@@ -69,6 +84,9 @@ export function BookingModal({
   >('idle');
   const [emailErrorDetail, setEmailErrorDetail] = useState<string | null>(null);
   const [copiedCode, setCopiedCode] = useState(false);
+  const [demoPass, setDemoPass] = useState<DemoAccessPass | null>(null);
+  const [demoPassLoading, setDemoPassLoading] = useState(false);
+  const [demoNowMs, setDemoNowMs] = useState(() => Date.now());
   const wasOpenRef = useRef(false);
   const dispatchIdRef = useRef(0);
   const submittingRef = useRef(false);
@@ -109,7 +127,60 @@ export function BookingModal({
     setGuestEmail((prev) => prev || user.email || '');
   }, [open, user]);
 
+  // Listen to the signed-in non-admin user's 1-hour demo access pass
+  useEffect(() => {
+    const emailKey = (user?.email || '').trim().toLowerCase();
+    if (!open || !user || isAdmin || !emailKey) {
+      setDemoPass(null);
+      setDemoPassLoading(false);
+      return;
+    }
+
+    setDemoPassLoading(true);
+    setDemoNowMs(Date.now());
+    const unsub = onSnapshot(
+      doc(db, 'demoAccess', emailKey),
+      (snap) => {
+        setDemoPass(snap.exists() ? (snap.data() as DemoAccessPass) : null);
+        setDemoPassLoading(false);
+        setDemoNowMs(Date.now());
+      },
+      () => {
+        setDemoPass(null);
+        setDemoPassLoading(false);
+      }
+    );
+
+    const ticker = window.setInterval(() => setDemoNowMs(Date.now()), 15000);
+    return () => {
+      unsub();
+      window.clearInterval(ticker);
+    };
+  }, [open, user, isAdmin]);
+
   if (!open) return null;
+
+  const demoMsLeft = demoPass ? getPassExpiryMs(demoPass) - demoNowMs : 0;
+  const demoRemainingBookings = demoPass
+    ? Math.max(0, demoPass.maxBookings - demoPass.bookingsUsed)
+    : 0;
+  const demoState: 'admin' | 'guest_signed_out' | 'loading' | 'active' | 'none' | 'revoked' | 'expired' | 'limit' =
+    !user
+      ? 'guest_signed_out'
+      : isAdmin
+      ? 'admin'
+      : demoPassLoading
+      ? 'loading'
+      : !demoPass
+      ? 'none'
+      : demoPass.revoked
+      ? 'revoked'
+      : demoMsLeft <= 0
+      ? 'expired'
+      : demoPass.bookingsUsed >= demoPass.maxBookings
+      ? 'limit'
+      : 'active';
+  const canSubmitDemo = demoState === 'admin' || demoState === 'active';
 
   const safeCount = (val: unknown): number => {
     const n = Number(val);
@@ -220,13 +291,42 @@ export function BookingModal({
         }
       }
 
+      const callerEmailKey = (user.email || '').trim().toLowerCase();
+      const demoAccessRef = doc(db, 'demoAccess', callerEmailKey);
+
       await runTransaction(db, async (tx) => {
         const snap = await tx.get(itemRef);
+        const passSnap = isAdmin ? null : await tx.get(demoAccessRef);
+
         if (!snap.exists()) {
           throw new Error(
             'Online booking is not initialized for this item yet. Please contact the hostel team or try again shortly.'
           );
         }
+
+        let nextDemoUsed = 0;
+        if (!isAdmin) {
+          if (!passSnap || !passSnap.exists()) {
+            throw new Error(
+              'Demo booking requires a 1-hour access pass. Please request access at deawdigital.com.'
+            );
+          }
+          const passData = passSnap.data() as DemoAccessPass;
+          const expMs = getPassExpiryMs(passData);
+          if (passData.revoked) {
+            throw new Error('Your demo booking access pass has been revoked.');
+          }
+          if (expMs <= Date.now()) {
+            throw new Error('Your 1-hour demo access pass has expired. Please request a new pass at deawdigital.com.');
+          }
+          if (passData.bookingsUsed >= passData.maxBookings) {
+            throw new Error(
+              `You have used all ${passData.maxBookings} demo bookings allowed on this pass.`
+            );
+          }
+          nextDemoUsed = passData.bookingsUsed + 1;
+        }
+
         const data = snap.data();
         const availField = itemType === 'tour' ? 'spotsLeft' : 'availableUnits';
         const currentAvail = Number(data[availField] ?? 0);
@@ -257,6 +357,14 @@ export function BookingModal({
           lastBookingId: bookingId,
           updatedAt: serverTimestamp(),
         });
+
+        if (!isAdmin) {
+          tx.update(demoAccessRef, {
+            bookingsUsed: nextDemoUsed,
+            lastBookingId: bookingId,
+            updatedAt: serverTimestamp(),
+          });
+        }
       });
 
       const dispatchId = ++dispatchIdRef.current;
@@ -456,8 +564,71 @@ export function BookingModal({
                 {t.booking.close}
               </button>
             </div>
+          ) : user && !isAdmin && demoState === 'loading' ? (
+            <div className="py-10 text-center text-sm text-[#4A5E52]">
+              Checking demo booking access...
+            </div>
+          ) : user && !isAdmin && !canSubmitDemo ? (
+            <div className="py-5 text-center space-y-4">
+              <div className="w-12 h-12 rounded-full bg-amber-50 border border-amber-200 flex items-center justify-center mx-auto">
+                <Lock className="w-5 h-5 text-[#B45309]" aria-hidden="true" />
+              </div>
+              <div className="space-y-1.5">
+                <h3 className="font-display text-2xl font-semibold text-[#14231B]">
+                  {demoState === 'expired'
+                    ? 'Demo Access Expired'
+                    : demoState === 'limit'
+                    ? 'Demo Booking Limit Reached'
+                    : demoState === 'revoked'
+                    ? 'Demo Access Inactive'
+                    : 'Demo Booking Is By Request'}
+                </h3>
+                <p className="text-sm text-[#4A5E52] leading-relaxed max-w-sm mx-auto">
+                  {demoState === 'expired'
+                    ? 'Your 1-hour demo access pass has ended. Reach out via deawdigital.com to unlock another session.'
+                    : demoState === 'limit'
+                    ? `You have used all ${demoPass?.maxBookings || 5} test bookings allowed for this 1-hour demo pass.`
+                    : demoState === 'revoked'
+                    ? 'Your demo booking access is currently paused. Reach out via deawdigital.com if you need access again.'
+                    : 'You can explore every page freely. To test the live booking flow, request a 1-hour demo pass (up to 5 bookings) via deawdigital.com.'}
+                </p>
+              </div>
+              <div className="rounded-xl border border-[#DCE4DE] bg-[#F5F7F4] px-4 py-3 text-xs text-[#364A3E]">
+                Signed in as <span className="font-semibold text-[#14231B] break-all">{user.email}</span>
+              </div>
+              <div className="flex flex-col sm:flex-row items-center justify-center gap-2.5 pt-1">
+                <a
+                  href="https://deawdigital.com"
+                  target="_blank"
+                  rel="noopener noreferrer"
+                  className="inline-flex items-center justify-center gap-1.5 w-full sm:w-auto px-5 py-2.5 rounded-lg bg-[#14532D] text-white text-sm font-medium hover:bg-[#166534] transition-colors"
+                >
+                  Request Access on deawdigital.com
+                  <ExternalLink className="w-4 h-4" aria-hidden="true" />
+                </a>
+                <button
+                  type="button"
+                  onClick={onClose}
+                  className="w-full sm:w-auto px-5 py-2.5 rounded-lg border border-[#DCE4DE] bg-white text-[#14231B] text-sm font-medium hover:border-[#14532D] transition-colors"
+                >
+                  {t.booking.close}
+                </button>
+              </div>
+            </div>
           ) : (
             <form onSubmit={handleSubmit} className="space-y-4">
+              {demoState === 'active' && demoPass && (
+                <div className="flex flex-wrap items-center justify-between gap-2 rounded-lg border border-[#C7DACB] bg-[#F2F7F4] px-3 py-2 text-xs text-[#14532D]">
+                  <span className="inline-flex items-center gap-1.5 font-medium">
+                    <Clock className="w-3.5 h-3.5" aria-hidden="true" />
+                    Demo access active · {formatPassRemaining(demoMsLeft)}
+                  </span>
+                  <span className="font-semibold tabular-nums">
+                    {demoRemainingBookings} of {demoPass.maxBookings} bookings left
+                  </span>
+                </div>
+              )}
+
               <div className="grid grid-cols-3 gap-1 p-1 rounded-lg bg-[#E5EFE8]">
                 {(['stay', 'tour', 'scooter'] as BookingItemType[]).map((type) => (
                   <button
@@ -611,7 +782,7 @@ export function BookingModal({
                 {user ? (
                   <button
                     type="submit"
-                    disabled={submitting || maxQty === 0}
+                    disabled={submitting || maxQty === 0 || !canSubmitDemo}
                     className="px-6 py-3 rounded-lg bg-[#14532D] text-white text-sm font-medium hover:bg-[#166534] disabled:opacity-50 transition-colors"
                   >
                     {submitting ? '...' : t.booking.confirm}

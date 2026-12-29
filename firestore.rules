@@ -33,6 +33,57 @@ service cloud.firestore {
       return !('lastBookingId' in data) || isValidId(data.lastBookingId);
     }
 
+    function callerEmail() {
+      return request.auth.token.email.lower();
+    }
+
+    function isValidEmailKey(key) {
+      return key is string &&
+        key.size() >= 5 &&
+        key.size() <= 160 &&
+        key == key.lower() &&
+        key.matches('^[^/\\s@]+@[^/\\s@]+\\.[^/\\s@]+$');
+    }
+
+    function isValidDemoAccess(data) {
+      return data.keys().hasAll([
+          'email', 'note', 'grantedBy', 'expiresAt',
+          'maxBookings', 'bookingsUsed', 'revoked', 'updatedAt'
+        ]) &&
+        data.keys().hasOnly([
+          'email', 'note', 'grantedBy', 'expiresAt',
+          'maxBookings', 'bookingsUsed', 'lastBookingId', 'revoked', 'updatedAt'
+        ]) &&
+        isValidEmailKey(data.email) &&
+        data.note is string && data.note.size() <= 120 &&
+        data.grantedBy is string && data.grantedBy.size() >= 5 && data.grantedBy.size() <= 160 &&
+        data.expiresAt is timestamp &&
+        data.maxBookings is number && data.maxBookings >= 1 && data.maxBookings <= 50 &&
+        data.bookingsUsed is number && data.bookingsUsed >= 0 && data.bookingsUsed <= data.maxBookings &&
+        data.revoked is bool &&
+        isValidOptionalBookingRef(data) &&
+        data.updatedAt is timestamp;
+    }
+
+    function hasActiveDemoAccess() {
+      return isAdmin() || (
+        isVerifiedUser() &&
+        exists(/databases/$(database)/documents/demoAccess/$(callerEmail())) &&
+        get(/databases/$(database)/documents/demoAccess/$(callerEmail())).data.revoked == false &&
+        get(/databases/$(database)/documents/demoAccess/$(callerEmail())).data.expiresAt > request.time &&
+        get(/databases/$(database)/documents/demoAccess/$(callerEmail())).data.bookingsUsed <
+          get(/databases/$(database)/documents/demoAccess/$(callerEmail())).data.maxBookings
+      );
+    }
+
+    function isAtomicDemoBookingIncrement(bookingId) {
+      return isAdmin() || (
+        getAfter(/databases/$(database)/documents/demoAccess/$(callerEmail())).data.bookingsUsed ==
+          get(/databases/$(database)/documents/demoAccess/$(callerEmail())).data.bookingsUsed + 1 &&
+        getAfter(/databases/$(database)/documents/demoAccess/$(callerEmail())).data.lastBookingId == bookingId
+      );
+    }
+
     function isValidStay(data) {
       return data.keys().hasAll([
           'id', 'title', 'subtitle', 'description', 'roomType',
@@ -317,6 +368,8 @@ service cloud.firestore {
         incoming().status == 'pending' &&
         incoming().createdAt == request.time &&
         incoming().updatedAt == request.time &&
+        hasActiveDemoAccess() &&
+        isAtomicDemoBookingIncrement(bookingId) &&
         (
           (incoming().itemType == 'stay' && exists(/databases/$(database)/documents/stays/$(incoming().itemId))) ||
           (incoming().itemType == 'tour' && exists(/databases/$(database)/documents/tours/$(incoming().itemId))) ||
@@ -404,6 +457,37 @@ service cloud.firestore {
         isValidSiteSettings(incoming()) &&
         incoming().updatedAt == request.time;
       allow delete: if false;
+    }
+
+    // Time-limited client demo booking passes (1 hour, 5 bookings default)
+    match /demoAccess/{emailKey} {
+      allow get: if isVerifiedUser() && (isAdmin() || (isValidEmailKey(emailKey) && emailKey == callerEmail()));
+      allow list: if isAdmin();
+      allow create: if isAdmin() &&
+        isValidEmailKey(emailKey) &&
+        isValidDemoAccess(incoming()) &&
+        incoming().email == emailKey &&
+        incoming().updatedAt == request.time;
+      allow update: if isValidEmailKey(emailKey) &&
+        isValidDemoAccess(incoming()) &&
+        incoming().email == emailKey &&
+        incoming().updatedAt == request.time &&
+        (
+          isAdmin() ||
+          (
+            isVerifiedUser() &&
+            emailKey == callerEmail() &&
+            existing().revoked == false &&
+            existing().expiresAt > request.time &&
+            incoming().diff(existing()).affectedKeys().hasOnly(['bookingsUsed', 'lastBookingId', 'updatedAt']) &&
+            incoming().bookingsUsed == existing().bookingsUsed + 1 &&
+            incoming().bookingsUsed <= existing().maxBookings &&
+            isValidId(incoming().lastBookingId) &&
+            !exists(/databases/$(database)/documents/bookings/$(incoming().lastBookingId)) &&
+            getAfter(/databases/$(database)/documents/bookings/$(incoming().lastBookingId)).data.userId == request.auth.uid
+          )
+        );
+      allow delete: if isAdmin() && isValidEmailKey(emailKey);
     }
   }
 }

@@ -3,6 +3,7 @@ import { X } from 'lucide-react';
 import {
   addDoc,
   collection,
+  deleteDoc,
   doc,
   getDocs,
   limit,
@@ -10,7 +11,9 @@ import {
   query,
   serverTimestamp,
   setDoc,
+  Timestamp,
   updateDoc,
+  writeBatch,
 } from 'firebase/firestore';
 import type { User } from 'firebase/auth';
 import { db, handleFirestoreError, OperationType } from '../lib/firebase';
@@ -22,6 +25,7 @@ import type {
   AdminSlot,
   Booking,
   BookingStatus,
+  DemoAccessPass,
   Scooter,
   SiteSettings,
   Stay,
@@ -30,7 +34,25 @@ import type {
   Tour,
 } from '../types/hostel';
 
-type AdminTab = 'bookings' | 'inventory' | 'guide' | 'chat' | 'editors';
+type AdminTab = 'bookings' | 'demo' | 'inventory' | 'guide' | 'chat' | 'editors';
+
+const DEFAULT_DEMO_MAX_BOOKINGS = 5;
+const EMAIL_KEY_RE = /^[^/\s@]+@[^/\s@]+\.[^/\s@]+$/;
+
+function getExpiryMs(pass: DemoAccessPass): number {
+  if (!pass.expiresAt) return 0;
+  if (typeof pass.expiresAt.toMillis === 'function') return pass.expiresAt.toMillis();
+  return (pass.expiresAt.seconds || 0) * 1000;
+}
+
+function formatRemaining(msLeft: number): string {
+  if (msLeft <= 0) return 'Expired';
+  const totalMins = Math.ceil(msLeft / 60000);
+  if (totalMins < 60) return `${totalMins}m left`;
+  const hrs = Math.floor(totalMins / 60);
+  const mins = totalMins % 60;
+  return mins > 0 ? `${hrs}h ${mins}m left` : `${hrs}h left`;
+}
 
 interface AdminConsoleModalProps {
   open: boolean;
@@ -65,6 +87,7 @@ export function AdminConsoleModal({
   const [replyText, setReplyText] = useState('');
   const [notice, setNotice] = useState<string | null>(null);
   const [busy, setBusy] = useState(false);
+  const [confirmClearBookings, setConfirmClearBookings] = useState(false);
 
   // Secondary admin slot state
   const currentSecondary = adminSlots.find((s) => s.slot === 'secondary');
@@ -83,6 +106,14 @@ export function AdminConsoleModal({
   const [newActTime, setNewActTime] = useState('Morning');
   const [newActDist, setNewActDist] = useState('10 min walk');
   const [newActTip, setNewActTip] = useState('');
+
+  // Demo access pass state
+  const [demoPasses, setDemoPasses] = useState<DemoAccessPass[]>([]);
+  const [demoEmail, setDemoEmail] = useState('');
+  const [demoNote, setDemoNote] = useState('');
+  const [demoHours, setDemoHours] = useState(1);
+  const [demoMaxBookings, setDemoMaxBookings] = useState(DEFAULT_DEMO_MAX_BOOKINGS);
+  const [nowMs, setNowMs] = useState(() => Date.now());
 
   const isPrimary = (user?.email || '').toLowerCase() === PRIMARY_ADMIN_EMAIL.toLowerCase();
 
@@ -121,9 +152,25 @@ export function AdminConsoleModal({
       } catch (err) {
         handleFirestoreError(err, OperationType.LIST, 'supportThreads');
       }
+
+      try {
+        const dSnap = await getDocs(query(collection(db, 'demoAccess'), limit(50)));
+        const dRows = dSnap.docs.map((d) => d.data() as DemoAccessPass);
+        dRows.sort((a, b) => getExpiryMs(b) - getExpiryMs(a));
+        setDemoPasses(dRows);
+      } catch {
+        setDemoPasses([]);
+      }
     };
     void loadAdminData();
   }, [open, user, tab]);
+
+  useEffect(() => {
+    if (!open || tab !== 'demo') return;
+    setNowMs(Date.now());
+    const id = window.setInterval(() => setNowMs(Date.now()), 30000);
+    return () => window.clearInterval(id);
+  }, [open, tab]);
 
   useEffect(() => {
     if (!open || !activeThreadId) return;
@@ -151,6 +198,102 @@ export function AdminConsoleModal({
     setTimeout(() => setNotice(null), 3500);
   };
 
+  const refreshDemoPasses = async () => {
+    const dSnap = await getDocs(query(collection(db, 'demoAccess'), limit(50)));
+    const dRows = dSnap.docs.map((d) => d.data() as DemoAccessPass);
+    dRows.sort((a, b) => getExpiryMs(b) - getExpiryMs(a));
+    setDemoPasses(dRows);
+    setNowMs(Date.now());
+  };
+
+  const handleGrantDemoAccess = async (e: FormEvent) => {
+    e.preventDefault();
+    if (!user) return;
+    const emailKey = demoEmail.trim().toLowerCase();
+    if (!EMAIL_KEY_RE.test(emailKey) || emailKey.length < 5 || emailKey.length > 160) {
+      flash('Please enter a valid client email address.');
+      return;
+    }
+    const maxCap = Math.max(1, Math.min(50, Math.floor(Number(demoMaxBookings) || DEFAULT_DEMO_MAX_BOOKINGS)));
+    const hours = Math.max(1, Math.min(168, Number(demoHours) || 1));
+    setBusy(true);
+    try {
+      await setDoc(doc(db, 'demoAccess', emailKey), {
+        email: emailKey,
+        note: demoNote.trim().slice(0, 120),
+        grantedBy: (user.email || PRIMARY_ADMIN_EMAIL).trim().toLowerCase(),
+        expiresAt: Timestamp.fromMillis(Date.now() + hours * 3600_000),
+        maxBookings: maxCap,
+        bookingsUsed: 0,
+        revoked: false,
+        updatedAt: serverTimestamp(),
+      });
+      setDemoEmail('');
+      setDemoNote('');
+      setDemoHours(1);
+      setDemoMaxBookings(DEFAULT_DEMO_MAX_BOOKINGS);
+      await refreshDemoPasses();
+      flash(`Granted ${hours}h demo access (${maxCap} bookings) to ${emailKey}.`);
+    } catch (err) {
+      const msg = err instanceof Error ? err.message : 'Unable to grant access.';
+      flash(`Failed: ${msg}`);
+    } finally {
+      setBusy(false);
+    }
+  };
+
+  const handleExtendDemoPass = async (pass: DemoAccessPass) => {
+    try {
+      const baseMs = Math.max(Date.now(), getExpiryMs(pass));
+      await updateDoc(doc(db, 'demoAccess', pass.email), {
+        expiresAt: Timestamp.fromMillis(baseMs + 3600_000),
+        revoked: false,
+        updatedAt: serverTimestamp(),
+      });
+      await refreshDemoPasses();
+      flash(`Extended ${pass.email} by 1 hour.`);
+    } catch (err) {
+      handleFirestoreError(err, OperationType.UPDATE, `demoAccess/${pass.email}`);
+    }
+  };
+
+  const handleResetDemoUsage = async (pass: DemoAccessPass) => {
+    try {
+      await updateDoc(doc(db, 'demoAccess', pass.email), {
+        bookingsUsed: 0,
+        revoked: false,
+        updatedAt: serverTimestamp(),
+      });
+      await refreshDemoPasses();
+      flash(`Reset booking counter for ${pass.email} (0 / ${pass.maxBookings}).`);
+    } catch (err) {
+      handleFirestoreError(err, OperationType.UPDATE, `demoAccess/${pass.email}`);
+    }
+  };
+
+  const handleRevokeDemoPass = async (pass: DemoAccessPass) => {
+    try {
+      await updateDoc(doc(db, 'demoAccess', pass.email), {
+        revoked: true,
+        updatedAt: serverTimestamp(),
+      });
+      await refreshDemoPasses();
+      flash(`Revoked demo access for ${pass.email}.`);
+    } catch (err) {
+      handleFirestoreError(err, OperationType.UPDATE, `demoAccess/${pass.email}`);
+    }
+  };
+
+  const handleDeleteDemoPass = async (pass: DemoAccessPass) => {
+    try {
+      await deleteDoc(doc(db, 'demoAccess', pass.email));
+      await refreshDemoPasses();
+      flash(`Removed ${pass.email} from Demo Access.`);
+    } catch (err) {
+      handleFirestoreError(err, OperationType.DELETE, `demoAccess/${pass.email}`);
+    }
+  };
+
   const handleSeedDatabase = async () => {
     if (!user) return;
     setBusy(true);
@@ -176,6 +319,55 @@ export function AdminConsoleModal({
       flash(`Booking marked ${status}.`);
     } catch (err) {
       handleFirestoreError(err, OperationType.UPDATE, `bookings/${bookingId}`);
+    }
+  };
+
+  const handleClearOldestBookings = async () => {
+    setBusy(true);
+    try {
+      const snap = await getDocs(collection(db, 'bookings'));
+      const sortedOldestFirst = snap.docs
+        .map((d) => ({
+          id: d.id,
+          data: d.data() as Omit<Booking, 'id'>,
+        }))
+        .sort((a, b) => (a.data.createdAt?.seconds || 0) - (b.data.createdAt?.seconds || 0));
+
+      if (sortedOldestFirst.length === 0) {
+        flash('No bookings to clear.');
+        setConfirmClearBookings(false);
+        return;
+      }
+
+      const deleteCount =
+        sortedOldestFirst.length === 1
+          ? 1
+          : Math.min(sortedOldestFirst.length - 1, Math.round(sortedOldestFirst.length * 0.8));
+      const toDelete = sortedOldestFirst.slice(0, deleteCount);
+
+      for (let i = 0; i < toDelete.length; i += 400) {
+        const batch = writeBatch(db);
+        toDelete.slice(i, i + 400).forEach((row) => {
+          batch.delete(doc(db, 'bookings', row.id));
+        });
+        await batch.commit();
+      }
+
+      const keptRows = sortedOldestFirst
+        .slice(deleteCount)
+        .reverse()
+        .slice(0, 50)
+        .map((row) => ({ id: row.id, ...row.data }));
+      setBookings(keptRows);
+      setConfirmClearBookings(false);
+      flash(
+        `Cleared ${toDelete.length} oldest booking(s). Kept ${sortedOldestFirst.length - deleteCount} newest.`
+      );
+    } catch (err) {
+      const msg = err instanceof Error ? err.message : 'Unable to clear bookings.';
+      flash(`Clear failed: ${msg}`);
+    } finally {
+      setBusy(false);
     }
   };
 
@@ -296,6 +488,7 @@ export function AdminConsoleModal({
 
   const tabs: { id: AdminTab; label: string }[] = [
     { id: 'bookings', label: 'Bookings' },
+    { id: 'demo', label: 'Demo Access' },
     { id: 'inventory', label: 'Live Stock' },
     { id: 'guide', label: 'Local Guide' },
     { id: 'chat', label: 'Live Chat' },
@@ -357,7 +550,47 @@ export function AdminConsoleModal({
 
         <div className="p-6 overflow-y-auto flex-1">
           {tab === 'bookings' && (
-            <div>
+            <div className="space-y-4">
+              {bookings.length > 0 && (
+                <div className="flex flex-wrap items-center justify-between gap-3 pb-3 border-b border-[#DCE4DE]">
+                  <p className="text-xs text-[#4A5E52] tabular-nums">
+                    Showing <span className="font-semibold text-[#14231B]">{bookings.length}</span>{' '}
+                    booking(s)
+                  </p>
+                  {confirmClearBookings ? (
+                    <div className="flex flex-wrap items-center gap-2">
+                      <span className="text-xs font-medium text-red-700 tabular-nums">
+                        Delete oldest 80% ({bookings.length === 1 ? 1 : Math.min(bookings.length - 1, Math.round(bookings.length * 0.8))})?
+                      </span>
+                      <button
+                        type="button"
+                        disabled={busy}
+                        onClick={() => void handleClearOldestBookings()}
+                        className="px-3 py-1.5 rounded-lg bg-red-700 text-white text-xs font-medium hover:bg-red-800 disabled:opacity-50"
+                      >
+                        {busy ? 'Clearing...' : 'Confirm delete'}
+                      </button>
+                      <button
+                        type="button"
+                        disabled={busy}
+                        onClick={() => setConfirmClearBookings(false)}
+                        className="px-3 py-1.5 rounded-lg border border-[#DCE4DE] bg-white text-xs font-medium text-[#364A3E]"
+                      >
+                        Cancel
+                      </button>
+                    </div>
+                  ) : (
+                    <button
+                      type="button"
+                      onClick={() => setConfirmClearBookings(true)}
+                      className="px-3 py-1.5 rounded-lg border border-red-200 bg-red-50 text-red-700 text-xs font-medium hover:bg-red-100"
+                    >
+                      Clear oldest 80%
+                    </button>
+                  )}
+                </div>
+              )}
+
               {bookings.length === 0 ? (
                 <p className="text-sm text-[#4A5E52] py-8 text-center">No bookings found yet.</p>
               ) : (
@@ -413,6 +646,185 @@ export function AdminConsoleModal({
                   </table>
                 </div>
               )}
+            </div>
+          )}
+
+          {tab === 'demo' && (
+            <div className="space-y-6">
+              <div>
+                <h3 className="font-display text-lg font-semibold text-[#14231B]">
+                  Client Demo Booking Access
+                </h3>
+                <p className="text-xs text-[#4A5E52] leading-relaxed mt-1">
+                  Unlock booking for prospective clients who contact you via deawdigital.com.
+                  Access expires automatically by Firestore server time and caps bookings per pass.
+                </p>
+              </div>
+
+              <form
+                onSubmit={handleGrantDemoAccess}
+                className="p-4 rounded-xl bg-[#F5F7F4] border border-[#DCE4DE] space-y-3"
+              >
+                <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
+                  <div>
+                    <label className="block text-xs font-medium text-[#364A3E] mb-1">
+                      Client Google Email
+                    </label>
+                    <input
+                      type="email"
+                      required
+                      maxLength={160}
+                      value={demoEmail}
+                      onChange={(e) => setDemoEmail(e.target.value)}
+                      placeholder="client@gmail.com"
+                      className="w-full px-3 py-2 rounded-lg border border-[#DCE4DE] bg-white text-sm"
+                    />
+                  </div>
+                  <div>
+                    <label className="block text-xs font-medium text-[#364A3E] mb-1">
+                      Client Name / Note (optional)
+                    </label>
+                    <input
+                      type="text"
+                      maxLength={120}
+                      value={demoNote}
+                      onChange={(e) => setDemoNote(e.target.value)}
+                      placeholder="Villa prospect"
+                      className="w-full px-3 py-2 rounded-lg border border-[#DCE4DE] bg-white text-sm"
+                    />
+                  </div>
+                </div>
+
+                <div className="grid grid-cols-2 sm:grid-cols-3 gap-3 items-end">
+                  <div>
+                    <label className="block text-xs font-medium text-[#364A3E] mb-1">
+                      Duration
+                    </label>
+                    <select
+                      value={demoHours}
+                      onChange={(e) => setDemoHours(Number(e.target.value) || 1)}
+                      className="w-full px-3 py-2 rounded-lg border border-[#DCE4DE] bg-white text-sm"
+                    >
+                      <option value={1}>1 hour</option>
+                      <option value={2}>2 hours</option>
+                      <option value={24}>24 hours</option>
+                    </select>
+                  </div>
+                  <div>
+                    <label className="block text-xs font-medium text-[#364A3E] mb-1">
+                      Max Bookings
+                    </label>
+                    <input
+                      type="number"
+                      min={1}
+                      max={50}
+                      value={demoMaxBookings}
+                      onChange={(e) =>
+                        setDemoMaxBookings(
+                          Math.max(1, Math.min(50, Number(e.target.value) || DEFAULT_DEMO_MAX_BOOKINGS))
+                        )
+                      }
+                      className="w-full px-3 py-2 rounded-lg border border-[#DCE4DE] bg-white text-sm tabular-nums"
+                    />
+                  </div>
+                  <div className="col-span-2 sm:col-span-1">
+                    <button
+                      type="submit"
+                      disabled={busy}
+                      className="w-full px-4 py-2 rounded-lg bg-[#14532D] text-white text-xs font-medium hover:bg-[#166534] disabled:opacity-50 min-h-[38px]"
+                    >
+                      Grant {demoHours === 1 ? '1-Hour' : `${demoHours}h`} Access
+                    </button>
+                  </div>
+                </div>
+              </form>
+
+              <div>
+                <h4 className="text-xs font-semibold uppercase tracking-wide text-[#4A5E52] mb-2">
+                  Issued Passes ({demoPasses.length})
+                </h4>
+                {demoPasses.length === 0 ? (
+                  <p className="text-sm text-[#4A5E52] py-6 text-center border border-dashed border-[#DCE4DE] rounded-xl">
+                    No client demo passes issued yet. Grant one above to unlock booking.
+                  </p>
+                ) : (
+                  <div className="divide-y divide-[#DCE4DE] border border-[#DCE4DE] rounded-xl bg-white">
+                    {demoPasses.map((pass) => {
+                      const msLeft = getExpiryMs(pass) - nowMs;
+                      const limitReached = pass.bookingsUsed >= pass.maxBookings;
+                      const isActive = !pass.revoked && msLeft > 0 && !limitReached;
+                      const statusLabel = pass.revoked
+                        ? 'Revoked'
+                        : msLeft <= 0
+                        ? 'Expired'
+                        : limitReached
+                        ? 'Limit reached'
+                        : 'Active';
+                      const statusColor = isActive
+                        ? 'text-[#15803D]'
+                        : pass.revoked
+                        ? 'text-red-700'
+                        : 'text-[#B45309]';
+
+                      return (
+                        <div
+                          key={pass.email}
+                          className="p-4 flex flex-col sm:flex-row sm:items-center sm:justify-between gap-3"
+                        >
+                          <div className="min-w-0">
+                            <div className="flex flex-wrap items-center gap-2">
+                              <span className="text-sm font-semibold text-[#14231B] break-all">
+                                {pass.email}
+                              </span>
+                              <span className={`text-xs font-semibold ${statusColor}`}>
+                                {statusLabel}
+                              </span>
+                            </div>
+                            <p className="text-xs text-[#4A5E52] mt-0.5 tabular-nums">
+                              {pass.note ? `${pass.note} · ` : ''}
+                              {pass.bookingsUsed} / {pass.maxBookings} bookings ·{' '}
+                              {pass.revoked ? 'Access disabled' : formatRemaining(msLeft)}
+                            </p>
+                          </div>
+
+                          <div className="flex flex-wrap items-center gap-1.5 shrink-0">
+                            <button
+                              type="button"
+                              onClick={() => void handleExtendDemoPass(pass)}
+                              className="px-2.5 py-1.5 rounded-md border border-[#DCE4DE] text-xs font-medium text-[#14532D] hover:bg-[#E5EFE8]"
+                            >
+                              +1 Hour
+                            </button>
+                            <button
+                              type="button"
+                              onClick={() => void handleResetDemoUsage(pass)}
+                              className="px-2.5 py-1.5 rounded-md border border-[#DCE4DE] text-xs font-medium text-[#364A3E] hover:bg-[#F5F7F4]"
+                            >
+                              Reset 0/{pass.maxBookings}
+                            </button>
+                            {!pass.revoked && (
+                              <button
+                                type="button"
+                                onClick={() => void handleRevokeDemoPass(pass)}
+                                className="px-2.5 py-1.5 rounded-md border border-amber-200 bg-amber-50 text-xs font-medium text-amber-900 hover:bg-amber-100"
+                              >
+                                Revoke
+                              </button>
+                            )}
+                            <button
+                              type="button"
+                              onClick={() => void handleDeleteDemoPass(pass)}
+                              className="px-2.5 py-1.5 rounded-md border border-red-200 text-xs font-medium text-red-700 hover:bg-red-50"
+                            >
+                              Delete
+                            </button>
+                          </div>
+                        </div>
+                      );
+                    })}
+                  </div>
+                )}
+              </div>
             </div>
           )}
 

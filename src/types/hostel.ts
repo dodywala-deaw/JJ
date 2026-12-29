@@ -122,3 +122,15 @@ export interface SiteSettings {
   phoneDisplay: string;
   shuttleNote: string;
 }
+
+export interface DemoAccessPass {
+  email: string;
+  note: string;
+  grantedBy: string;
+  expiresAt?: { seconds: number; nanoseconds?: number; toMillis?: () => number };
+  maxBookings: number;
+  bookingsUsed: number;
+  lastBookingId?: string;
+  revoked: boolean;
+  updatedAt?: { seconds: number };
+}
