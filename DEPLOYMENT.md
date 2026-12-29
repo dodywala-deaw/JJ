@@ -14,12 +14,12 @@ Use the **GitHub** button in AI Studio to push this repository to your GitHub ac
    - **Build output directory:** `dist`
 4. Click **Save and Deploy**.
 
-Cloudflare Pages automatically uses:
-- `public/_redirects` for single-page app routing.
+Cloudflare automatically uses:
+- `wrangler.jsonc` + `worker.ts` for SPA routing (`single-page-application`) and the `/api/booking-confirmation` email endpoint on Cloudflare Workers (and `functions/api/booking-confirmation.ts` if deployed via legacy Cloudflare Pages).
 - `public/_headers` for long-term image/asset caching and security headers.
 
 ## 3. Free-Tier Configuration Notes
-- **Firebase (Spark Free Plan):** Add your new `*.pages.dev` domain (and custom domain, if any) under **Firebase Console → Authentication → Settings → Authorized domains** so Google Sign-In works in production.
+- **Firebase (Spark Free Plan):** Add your new `*.workers.dev` / `*.pages.dev` domain (and custom domain, if any) under **Firebase Console → Authentication → Settings → Authorized domains** so Google Sign-In works in production.
 - **Interactive Map ($0 Option):**
   - If you leave `VITE_GOOGLE_MAPS_API_KEY` **unset** in Cloudflare Pages environment variables, the map automatically falls back to a **free interactive OpenStreetMap embed** centered on Ubud, Bali — no billing account or API key required.
   - If you prefer live Google Maps nearby place search, set `VITE_GOOGLE_MAPS_API_KEY` in **Cloudflare Pages → Settings → Environment variables** and restrict the key to your Cloudflare domain.
