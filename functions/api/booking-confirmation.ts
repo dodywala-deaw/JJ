@@ -386,7 +386,8 @@ export async function onRequestPost(context: {
 
   const guestEmail = body.guestEmail.trim().toLowerCase();
   const ccAdmins = Array.from(new Set(configuredAdmins)).filter((e) => e !== guestEmail);
-  const fromEmail = env.BOOKING_FROM_EMAIL?.trim() || 'JoyfulJourneys <onboarding@resend.dev>';
+  const fromEmail =
+    env.BOOKING_FROM_EMAIL?.trim() || 'JoyfulJourneys <bookings@joyfuljourneys.deawdigital.com>';
 
   const durationText =
     body.itemType === 'tour'
@@ -471,7 +472,7 @@ export async function onRequestPost(context: {
         try {
           const errBody = (await resendRes.json()) as { message?: unknown; name?: unknown };
           if (typeof errBody.message === 'string') {
-            providerMessage = errBody.message.slice(0, 220);
+            providerMessage = errBody.message.slice(0, 320);
           } else if (typeof errBody.name === 'string') {
             providerMessage = errBody.name.slice(0, 120);
           }
@@ -480,7 +481,7 @@ export async function onRequestPost(context: {
         }
       } else {
         try {
-          providerMessage = (await resendRes.text()).slice(0, 160).trim();
+          providerMessage = (await resendRes.text()).slice(0, 240).trim();
         } catch {
           // ignore read errors
         }

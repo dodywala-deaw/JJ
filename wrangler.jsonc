@@ -13,6 +13,6 @@
     "run_worker_first": ["/api/*"]
   },
   "vars": {
-    "BOOKING_FROM_EMAIL": "onboarding@resend.dev"
+    "BOOKING_FROM_EMAIL": "JoyfulJourneys <bookings@joyfuljourneys.deawdigital.com>"
   }
 }
