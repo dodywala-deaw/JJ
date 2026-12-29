@@ -551,45 +551,44 @@ export function AdminConsoleModal({
         <div className="p-6 overflow-y-auto flex-1">
           {tab === 'bookings' && (
             <div className="space-y-4">
-              {bookings.length > 0 && (
-                <div className="flex flex-wrap items-center justify-between gap-3 pb-3 border-b border-[#DCE4DE]">
-                  <p className="text-xs text-[#4A5E52] tabular-nums">
-                    Showing <span className="font-semibold text-[#14231B]">{bookings.length}</span>{' '}
-                    booking(s)
-                  </p>
-                  {confirmClearBookings ? (
-                    <div className="flex flex-wrap items-center gap-2">
-                      <span className="text-xs font-medium text-red-700 tabular-nums">
-                        Delete oldest 80% ({bookings.length === 1 ? 1 : Math.min(bookings.length - 1, Math.round(bookings.length * 0.8))})?
-                      </span>
-                      <button
-                        type="button"
-                        disabled={busy}
-                        onClick={() => void handleClearOldestBookings()}
-                        className="px-3 py-1.5 rounded-lg bg-red-700 text-white text-xs font-medium hover:bg-red-800 disabled:opacity-50"
-                      >
-                        {busy ? 'Clearing...' : 'Confirm delete'}
-                      </button>
-                      <button
-                        type="button"
-                        disabled={busy}
-                        onClick={() => setConfirmClearBookings(false)}
-                        className="px-3 py-1.5 rounded-lg border border-[#DCE4DE] bg-white text-xs font-medium text-[#364A3E]"
-                      >
-                        Cancel
-                      </button>
-                    </div>
-                  ) : (
+              <div className="flex flex-wrap items-center justify-between gap-3 pb-3 border-b border-[#DCE4DE]">
+                <p className="text-xs text-[#4A5E52] tabular-nums">
+                  Showing <span className="font-semibold text-[#14231B]">{bookings.length}</span>{' '}
+                  booking(s)
+                </p>
+                {confirmClearBookings ? (
+                  <div className="flex flex-wrap items-center gap-2">
+                    <span className="text-xs font-medium text-red-700 tabular-nums">
+                      Delete oldest 80% ({bookings.length === 1 ? 1 : Math.min(bookings.length - 1, Math.round(bookings.length * 0.8))})?
+                    </span>
                     <button
                       type="button"
-                      onClick={() => setConfirmClearBookings(true)}
-                      className="px-3 py-1.5 rounded-lg border border-red-200 bg-red-50 text-red-700 text-xs font-medium hover:bg-red-100"
+                      disabled={busy}
+                      onClick={() => void handleClearOldestBookings()}
+                      className="px-3 py-1.5 rounded-lg bg-red-700 text-white text-xs font-medium hover:bg-red-800 disabled:opacity-50"
                     >
-                      Clear oldest 80%
+                      {busy ? 'Clearing...' : 'Confirm delete'}
                     </button>
-                  )}
-                </div>
-              )}
+                    <button
+                      type="button"
+                      disabled={busy}
+                      onClick={() => setConfirmClearBookings(false)}
+                      className="px-3 py-1.5 rounded-lg border border-[#DCE4DE] bg-white text-xs font-medium text-[#364A3E]"
+                    >
+                      Cancel
+                    </button>
+                  </div>
+                ) : (
+                  <button
+                    type="button"
+                    disabled={bookings.length === 0}
+                    onClick={() => setConfirmClearBookings(true)}
+                    className="px-3 py-1.5 rounded-lg border border-red-200 bg-red-50 text-red-700 text-xs font-medium hover:bg-red-100 disabled:opacity-40"
+                  >
+                    Clear oldest 80%
+                  </button>
+                )}
+              </div>
 
               {bookings.length === 0 ? (
                 <p className="text-sm text-[#4A5E52] py-8 text-center">No bookings found yet.</p>
