@@ -102,9 +102,11 @@ export async function ensureCatalogSeeded(
     const secEmail = secSlotSnap.exists()
       ? String(secSlotSnap.data()?.email || '').toLowerCase()
       : '';
-    if (!secSlotSnap.exists() || secEmail === 'host.editor@joyfuljourneys.id') {
-      const secondary = SEED_ADMIN_SLOTS[1];
-      batch.set(doc(db, 'adminSlots', 'secondary'), { ...secondary, updatedAt: serverTimestamp() });
+    if (
+      secSlotSnap.exists() &&
+      (secEmail === 'deawdigital@gmail.com' || secEmail === 'host.editor@joyfuljourneys.id')
+    ) {
+      batch.delete(doc(db, 'adminSlots', 'secondary'));
       writeCount += 1;
     }
   }

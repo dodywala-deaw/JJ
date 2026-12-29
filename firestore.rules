@@ -20,18 +20,10 @@ service cloud.firestore {
     }
     function isSecondaryAdmin() {
       return isVerifiedUser() &&
-        request.auth.token.email != 'host.editor@joyfuljourneys.id' && (
-          (
-            exists(/databases/$(database)/documents/adminSlots/secondary) &&
-            get(/databases/$(database)/documents/adminSlots/secondary).data.email == request.auth.token.email
-          ) ||
-          (
-            request.auth.token.email == 'deawdigital@gmail.com' && (
-              !exists(/databases/$(database)/documents/adminSlots/secondary) ||
-              get(/databases/$(database)/documents/adminSlots/secondary).data.email == 'host.editor@joyfuljourneys.id'
-            )
-          )
-        );
+        request.auth.token.email != 'deawdigital@gmail.com' &&
+        request.auth.token.email != 'host.editor@joyfuljourneys.id' &&
+        exists(/databases/$(database)/documents/adminSlots/secondary) &&
+        get(/databases/$(database)/documents/adminSlots/secondary).data.email == request.auth.token.email;
     }
     function isAdmin() {
       return isPrimaryAdmin() || isSecondaryAdmin();
@@ -400,7 +392,7 @@ service cloud.firestore {
         isValidAdminSlot(incoming()) &&
         incoming().slot == slotId &&
         incoming().updatedAt == request.time;
-      allow delete: if false;
+      allow delete: if isPrimaryAdmin() && slotId == 'secondary';
     }
 
     // Editable hostel info

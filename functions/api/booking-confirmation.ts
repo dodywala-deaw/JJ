@@ -18,7 +18,7 @@ interface BookingEmailRequest {
   notes?: string;
 }
 
-const DEFAULT_ADMIN_EMAILS = ['dody.wala@gmail.com', 'deawdigital@gmail.com'];
+const DEFAULT_ADMIN_EMAILS = ['dody.wala@gmail.com'];
 const CONFIRMATION_RE = /^JJ-[0-9]{8}-[A-Z0-9]{4}$/;
 const DATE_RE = /^[0-9]{4}-[0-9]{2}-[0-9]{2}$/;
 const EMAIL_RE = /^[^\s@]+@[^\s@]+\.[^\s@]+$/;

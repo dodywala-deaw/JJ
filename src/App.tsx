@@ -119,13 +119,14 @@ export default function App() {
         return;
       }
       const email = (nextUser.email || '').toLowerCase();
+      const removedAdmins = new Set(['deawdigital@gmail.com', 'host.editor@joyfuljourneys.id']);
       if (email === PRIMARY_ADMIN_EMAIL.toLowerCase()) {
         setIsAdmin(true);
         try {
           const secSnap = await getDoc(doc(db, 'adminSlots', 'secondary'));
           if (secSnap.exists()) {
             const sec = secSnap.data() as AdminSlot;
-            if (sec.email.toLowerCase() !== 'host.editor@joyfuljourneys.id') {
+            if (!removedAdmins.has(sec.email.toLowerCase())) {
               setAdminSlots([
                 SEED_ADMIN_SLOTS[0],
                 { slot: 'secondary', email: sec.email, displayName: sec.displayName },
@@ -133,21 +134,24 @@ export default function App() {
             } else {
               setAdminSlots(SEED_ADMIN_SLOTS);
             }
+          } else {
+            setAdminSlots(SEED_ADMIN_SLOTS);
           }
         } catch {
-          // Slot may not be seeded yet
+          setAdminSlots(SEED_ADMIN_SLOTS);
         }
         return;
       }
       // Check if signed-in user matches the assigned secondary editor slot
+      if (removedAdmins.has(email)) {
+        setIsAdmin(false);
+        return;
+      }
       try {
         const secSnap = await getDoc(doc(db, 'adminSlots', 'secondary'));
         if (secSnap.exists()) {
           const sec = secSnap.data() as AdminSlot;
-          if (
-            email !== 'host.editor@joyfuljourneys.id' &&
-            sec.email.toLowerCase() === email
-          ) {
+          if (sec.email.toLowerCase() === email) {
             setIsAdmin(true);
             setAdminSlots([
               SEED_ADMIN_SLOTS[0],
@@ -155,18 +159,6 @@ export default function App() {
             ]);
             return;
           }
-          if (
-            sec.email.toLowerCase() === 'host.editor@joyfuljourneys.id' &&
-            email === SEED_ADMIN_SLOTS[1].email.toLowerCase()
-          ) {
-            setIsAdmin(true);
-            setAdminSlots(SEED_ADMIN_SLOTS);
-            return;
-          }
-        } else if (email === SEED_ADMIN_SLOTS[1].email.toLowerCase()) {
-          setIsAdmin(true);
-          setAdminSlots(SEED_ADMIN_SLOTS);
-          return;
         }
       } catch {
         // Non-admin read is denied by security rules as expected

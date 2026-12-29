@@ -28,5 +28,5 @@ Cloudflare automatically uses:
   - Create a free account at **resend.com** (3,000 emails/month free), **verify your sender domain** (Resend's test sender `onboarding@resend.dev` can only deliver to your own Resend account email, not guests or a second admin), and add these environment variables in **Cloudflare Pages → Settings → Environment variables**:
     - `RESEND_API_KEY` (encrypted secret)
     - `BOOKING_FROM_EMAIL` (e.g. `JoyfulJourneys <bookings@yourdomain.com>`)
-    - `ADMIN_EMAILS` (default: `dody.wala@gmail.com,deawdigital@gmail.com`)
+    - `ADMIN_EMAILS` (default: `dody.wala@gmail.com`)
     - `FIREBASE_API_KEY` (recommended: enables full server-side Firebase ID token verification)

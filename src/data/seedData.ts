@@ -339,18 +339,13 @@ export const SEED_SETTINGS: SiteSettings = {
 };
 
 export const PRIMARY_ADMIN_EMAIL = 'dody.wala@gmail.com';
-export const DEFAULT_SECONDARY_ADMIN_EMAIL = 'deawdigital@gmail.com';
+export const DEFAULT_SECONDARY_ADMIN_EMAIL = '';
 
 export const SEED_ADMIN_SLOTS: AdminSlot[] = [
   {
     slot: 'primary',
     email: PRIMARY_ADMIN_EMAIL,
     displayName: 'Dody Wala (Primary Editor)',
-  },
-  {
-    slot: 'secondary',
-    email: DEFAULT_SECONDARY_ADMIN_EMAIL,
-    displayName: 'Deaw Digital (Second Editor)',
   },
 ];
 
