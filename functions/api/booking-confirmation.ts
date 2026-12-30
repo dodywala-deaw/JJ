@@ -224,7 +224,7 @@ async function getFirebaseJwks(forceRefresh = false): Promise<Map<string, JwkKey
 }
 
 type AuthCheckResult =
-  | { ok: true; uid: string }
+  | { ok: true; uid: string; email: string }
   | { ok: false; status: 401 | 503; reason: string; detail: string };
 
 async function verifyBearerToken(
@@ -271,6 +271,8 @@ async function verifyBearerToken(
     claims.aud !== FIREBASE_PROJECT_ID ||
     typeof claims.sub !== 'string' ||
     claims.sub.length < 1 ||
+    typeof claims.email !== 'string' ||
+    !EMAIL_RE.test(claims.email.trim()) ||
     claims.email_verified !== true
   ) {
     return {
@@ -372,7 +374,7 @@ async function verifyBearerToken(
     }
   }
 
-  return { ok: true, uid: claims.sub };
+  return { ok: true, uid: claims.sub, email: claims.email.trim().toLowerCase() };
 }
 
 export async function onRequestPost(context: {
@@ -434,6 +436,17 @@ export async function onRequestPost(context: {
     : DEFAULT_ADMIN_EMAILS;
 
   const guestEmail = body.guestEmail.trim().toLowerCase();
+  const isCallerAdmin = configuredAdmins.includes(authResult.email);
+  if (guestEmail !== authResult.email && !isCallerAdmin) {
+    return jsonResponse(
+      {
+        sent: false,
+        reason: 'forbidden',
+        detail: 'Confirmation emails may only be sent to your signed-in account email.',
+      },
+      403
+    );
+  }
   const ccAdmins = Array.from(new Set(configuredAdmins)).filter((e) => e !== guestEmail);
   const fromEmail = normalizeFromEmail(env.BOOKING_FROM_EMAIL);
 

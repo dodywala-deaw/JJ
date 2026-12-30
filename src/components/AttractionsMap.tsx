@@ -73,7 +73,7 @@ function PlaceMarker({
               </div>
             )}
             <p className="text-xs text-[#4A5E52] leading-relaxed mb-2">{place.address}</p>
-            {place.googleMapsURI && (
+            {place.googleMapsURI && place.googleMapsURI.startsWith('https://') && (
               <a
                 href={place.googleMapsURI}
                 target="_blank"
