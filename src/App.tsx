@@ -97,6 +97,7 @@ export default function App() {
   const [bookingItemId, setBookingItemId] = useState<string | undefined>(undefined);
   const [myBookingsOpen, setMyBookingsOpen] = useState(false);
   const [adminOpen, setAdminOpen] = useState(false);
+  const [chatOpen, setChatOpen] = useState(false);
   const [lightboxKey, setLightboxKey] = useState<string | null>(null);
 
   const t = TRANSLATIONS[locale];
@@ -431,12 +432,15 @@ export default function App() {
           t={t}
           locale={locale}
           onLocaleChange={setLocale}
-          onBookNow={() =>
+          onBookNow={() => {
+            setChatOpen(false);
             openBooking(
               'stay',
               (stays.find((s) => Number(s.availableUnits) > 0) || stays[0])?.id
-            )
-          }
+            );
+          }}
+          chatOpen={chatOpen}
+          onToggleChat={() => setChatOpen((prev) => !prev)}
           isSignedIn={Boolean(user)}
           isAdmin={isAdmin}
           onSignIn={() => void handleSignIn()}
@@ -1083,85 +1087,60 @@ export default function App() {
         </main>
 
         {/* Quiet Footer */}
-        <footer className="bg-[#0B2616] text-[#E5EFE8] py-14 border-t border-[#14532D]">
-          <div className="max-w-7xl mx-auto px-4 sm:px-6 lg:px-8 grid grid-cols-1 md:grid-cols-3 gap-10">
-            <div>
-              <div className="font-display text-2xl font-semibold text-white mb-2">
+        <footer className="bg-[#0B2616] text-[#E5EFE8] py-12 border-t border-[#14532D]">
+          <div className="max-w-7xl mx-auto px-4 sm:px-6 lg:px-8">
+            {/* Top row matching the header layout */}
+            <div className="flex flex-col md:flex-row md:items-center md:justify-between gap-6 pb-8 border-b border-white/10">
+              <a
+                href="#top"
+                className="font-display text-xl sm:text-2xl font-semibold tracking-tight text-white whitespace-nowrap shrink-0 w-fit"
+              >
                 JoyfulJourneys
-              </div>
-              <p className="text-sm text-[#C7D7CC] leading-relaxed mb-3">{t.footer.address}</p>
-              <p className="text-xs text-[#A8BFAF]">
-                {settings.deskHours} · {settings.phoneDisplay}
-              </p>
-              <p className="text-xs text-[#A8BFAF] mt-1">{settings.shuttleNote}</p>
-              <div className="flex flex-wrap items-center gap-4 mt-4">
-                <a
-                  href={`https://wa.me/${settings.phoneDisplay.replace(/\D/g, '')}`}
-                  target="_blank"
-                  rel="noopener noreferrer"
-                  aria-label="WhatsApp"
-                  className="inline-flex items-center gap-1.5 text-xs font-medium text-[#E5EFE8] hover:text-[#FBBF24] transition-colors"
-                >
-                  <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="1.8" strokeLinecap="round" strokeLinejoin="round" className="w-4 h-4" aria-hidden="true">
-                    <path d="M21 11.5a8.38 8.38 0 0 1-.9 3.8 8.5 8.5 0 0 1-7.6 4.7 8.38 8.38 0 0 1-3.8-.9L3 21l1.9-5.7a8.38 8.38 0 0 1-.9-3.8 8.5 8.5 0 0 1 4.7-7.6 8.38 8.38 0 0 1 3.8-.9h.5a8.48 8.48 0 0 1 8 8v.5z" />
-                  </svg>
-                  WhatsApp
-                </a>
-                <a
-                  href="https://instagram.com/joyfuljourneys.ubud"
-                  target="_blank"
-                  rel="noopener noreferrer"
-                  aria-label="Instagram"
-                  className="inline-flex items-center gap-1.5 text-xs font-medium text-[#E5EFE8] hover:text-[#FBBF24] transition-colors"
-                >
-                  <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="1.8" strokeLinecap="round" strokeLinejoin="round" className="w-4 h-4" aria-hidden="true">
-                    <rect x="2" y="2" width="20" height="20" rx="5" ry="5" />
-                    <path d="M16 11.37A4 4 0 1 1 12.63 8 4 4 0 0 1 16 11.37z" />
-                    <line x1="17.5" y1="6.5" x2="17.51" y2="6.5" />
-                  </svg>
-                  Instagram
-                </a>
-                <a
-                  href="https://facebook.com/joyfuljourneys.ubud"
-                  target="_blank"
-                  rel="noopener noreferrer"
-                  aria-label="Facebook"
-                  className="inline-flex items-center gap-1.5 text-xs font-medium text-[#E5EFE8] hover:text-[#FBBF24] transition-colors"
-                >
-                  <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="1.8" strokeLinecap="round" strokeLinejoin="round" className="w-4 h-4" aria-hidden="true">
-                    <path d="M18 2h-3a5 5 0 0 0-5 5v3H7v4h3v8h4v-8h3l1-4h-4V7a1 1 0 0 1 1-1h3z" />
-                  </svg>
-                  Facebook
-                </a>
-              </div>
-            </div>
+              </a>
 
-            <div className="flex flex-col gap-2 text-sm text-[#C7D7CC]">
-              <a href="#stays" className="hover:text-white transition-colors w-fit">
-                {t.nav.stays}
-              </a>
-              <a href="#tours" className="hover:text-white transition-colors w-fit">
-                {t.nav.tours}
-              </a>
-              <a href="#scooters" className="hover:text-white transition-colors w-fit">
-                {t.nav.scooters}
-              </a>
-              <a href="#map" className="hover:text-white transition-colors w-fit">
-                {t.nav.map}
-              </a>
-              <a href="#reviews" className="hover:text-white transition-colors w-fit">
-                {t.nav.reviews}
-              </a>
-            </div>
+              <nav
+                aria-label="Footer navigation"
+                className="flex flex-wrap items-center gap-x-7 gap-y-2 text-sm font-medium text-[#C7D7CC]"
+              >
+                <a
+                  href="#stays"
+                  className="hover:text-white hover:underline underline-offset-4 decoration-[#D97706] transition-colors whitespace-nowrap shrink-0"
+                >
+                  {t.nav.stays}
+                </a>
+                <a
+                  href="#tours"
+                  className="hover:text-white hover:underline underline-offset-4 decoration-[#D97706] transition-colors whitespace-nowrap shrink-0"
+                >
+                  {t.nav.tours}
+                </a>
+                <a
+                  href="#scooters"
+                  className="hover:text-white hover:underline underline-offset-4 decoration-[#D97706] transition-colors whitespace-nowrap shrink-0"
+                >
+                  {t.nav.scooters}
+                </a>
+                <a
+                  href="#map"
+                  className="hover:text-white hover:underline underline-offset-4 decoration-[#D97706] transition-colors whitespace-nowrap shrink-0"
+                >
+                  {t.nav.map}
+                </a>
+                <a
+                  href="#reviews"
+                  className="hover:text-white hover:underline underline-offset-4 decoration-[#D97706] transition-colors whitespace-nowrap shrink-0"
+                >
+                  {t.nav.reviews}
+                </a>
+              </nav>
 
-            <div className="flex flex-col gap-4">
-              <div className="flex flex-wrap gap-1.5">
+              <div className="flex flex-wrap items-center gap-1.5 shrink-0">
                 {LOCALE_OPTIONS.map((opt) => (
                   <button
                     key={opt.code}
                     type="button"
                     onClick={() => setLocale(opt.code)}
-                    className={`px-2.5 py-1 rounded text-xs font-medium transition-colors ${
+                    className={`px-2.5 py-1.5 rounded text-xs font-medium transition-colors whitespace-nowrap ${
                       locale === opt.code
                         ? 'bg-[#D97706] text-white'
                         : 'bg-white/10 text-[#DCE8DF] hover:bg-white/20'
@@ -1171,7 +1150,59 @@ export default function App() {
                   </button>
                 ))}
               </div>
-              <div className="text-xs text-[#A8BFAF] space-y-1">
+            </div>
+
+            {/* Secondary details row */}
+            <div className="pt-8 flex flex-col md:flex-row md:items-end md:justify-between gap-6">
+              <div>
+                <p className="text-sm text-[#C7D7CC] leading-relaxed mb-2">{t.footer.address}</p>
+                <p className="text-xs text-[#A8BFAF]">
+                  {settings.deskHours} · {settings.phoneDisplay}
+                </p>
+                <p className="text-xs text-[#A8BFAF] mt-1">{settings.shuttleNote}</p>
+                <div className="flex flex-wrap items-center gap-4 mt-4">
+                  <a
+                    href={`https://wa.me/${settings.phoneDisplay.replace(/\D/g, '')}`}
+                    target="_blank"
+                    rel="noopener noreferrer"
+                    aria-label="WhatsApp"
+                    className="inline-flex items-center gap-1.5 text-xs font-medium text-[#E5EFE8] hover:text-[#FBBF24] transition-colors"
+                  >
+                    <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="1.8" strokeLinecap="round" strokeLinejoin="round" className="w-4 h-4" aria-hidden="true">
+                      <path d="M21 11.5a8.38 8.38 0 0 1-.9 3.8 8.5 8.5 0 0 1-7.6 4.7 8.38 8.38 0 0 1-3.8-.9L3 21l1.9-5.7a8.38 8.38 0 0 1-.9-3.8 8.5 8.5 0 0 1 4.7-7.6 8.38 8.38 0 0 1 3.8-.9h.5a8.48 8.48 0 0 1 8 8v.5z" />
+                    </svg>
+                    WhatsApp
+                  </a>
+                  <a
+                    href="https://instagram.com/joyfuljourneys.ubud"
+                    target="_blank"
+                    rel="noopener noreferrer"
+                    aria-label="Instagram"
+                    className="inline-flex items-center gap-1.5 text-xs font-medium text-[#E5EFE8] hover:text-[#FBBF24] transition-colors"
+                  >
+                    <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="1.8" strokeLinecap="round" strokeLinejoin="round" className="w-4 h-4" aria-hidden="true">
+                      <rect x="2" y="2" width="20" height="20" rx="5" ry="5" />
+                      <path d="M16 11.37A4 4 0 1 1 12.63 8 4 4 0 0 1 16 11.37z" />
+                      <line x1="17.5" y1="6.5" x2="17.51" y2="6.5" />
+                    </svg>
+                    Instagram
+                  </a>
+                  <a
+                    href="https://facebook.com/joyfuljourneys.ubud"
+                    target="_blank"
+                    rel="noopener noreferrer"
+                    aria-label="Facebook"
+                    className="inline-flex items-center gap-1.5 text-xs font-medium text-[#E5EFE8] hover:text-[#FBBF24] transition-colors"
+                  >
+                    <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="1.8" strokeLinecap="round" strokeLinejoin="round" className="w-4 h-4" aria-hidden="true">
+                      <path d="M18 2h-3a5 5 0 0 0-5 5v3H7v4h3v8h4v-8h3l1-4h-4V7a1 1 0 0 1 1-1h3z" />
+                    </svg>
+                    Facebook
+                  </a>
+                </div>
+              </div>
+
+              <div className="text-xs text-[#A8BFAF] space-y-1 md:text-right">
                 <p>© {new Date().getFullYear()} {t.footer.rights}</p>
                 <p>{t.footer.mapsNotice}</p>
                 <p>
@@ -1260,8 +1291,10 @@ export default function App() {
           />
         )}
 
-        {/* Floating Instant Support Chat Widget */}
+        {/* Instant Support Chat Panel (triggered from header next to Book Now) */}
         <SupportChatWidget
+          open={chatOpen}
+          onClose={() => setChatOpen(false)}
           t={t}
           user={user}
           phoneDisplay={settings.phoneDisplay}

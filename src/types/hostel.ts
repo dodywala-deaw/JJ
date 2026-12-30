@@ -1,4 +1,4 @@
-export type Locale = 'en' | 'id' | 'es' | 'fr' | 'de' | 'nl' | 'ja' | 'ko' | 'zh';
+export type Locale = 'en' | 'id';
 
 export type RoomType = 'dorm' | 'private' | 'family';
 export type TourDifficulty = 'easy' | 'moderate' | 'challenging';

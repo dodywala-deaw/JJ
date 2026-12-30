@@ -1,5 +1,5 @@
 import { useState } from 'react';
-import { Menu, X } from 'lucide-react';
+import { Menu, MessageCircle, X } from 'lucide-react';
 import type { Locale } from '../types/hostel';
 import { LOCALE_OPTIONS, type TranslationDict } from '../data/translations';
 
@@ -8,6 +8,8 @@ interface NavbarProps {
   locale: Locale;
   onLocaleChange: (loc: Locale) => void;
   onBookNow: () => void;
+  chatOpen: boolean;
+  onToggleChat: () => void;
   isSignedIn: boolean;
   isAdmin: boolean;
   onSignIn: () => void;
@@ -21,6 +23,8 @@ export function Navbar({
   locale,
   onLocaleChange,
   onBookNow,
+  chatOpen,
+  onToggleChat,
   isSignedIn,
   isAdmin,
   onSignIn,
@@ -65,8 +69,22 @@ export function Navbar({
           ))}
         </nav>
 
-        {/* Zone 3: 1 primary action (+ mobile menu trigger on small screens) */}
+        {/* Zone 3: Chat support + 1 primary action (+ mobile menu trigger on small screens) */}
         <div className="flex items-center gap-2 shrink-0">
+          <button
+            type="button"
+            onClick={onToggleChat}
+            aria-label={t.chat.openLabel}
+            aria-expanded={chatOpen}
+            className={`inline-flex items-center gap-1.5 px-3 sm:px-3.5 py-2 rounded-lg border text-sm font-medium transition-colors whitespace-nowrap shrink-0 min-h-[40px] ${
+              chatOpen
+                ? 'border-[#14532D] bg-[#E5EFE8] text-[#14532D]'
+                : 'border-[#DCE4DE] bg-white text-[#14532D] hover:border-[#14532D] hover:bg-[#F2F7F4]'
+            }`}
+          >
+            <MessageCircle className="w-4 h-4 text-[#D97706] shrink-0" aria-hidden="true" />
+            <span className="hidden sm:inline">{t.chat.openLabel}</span>
+          </button>
           <button
             type="button"
             onClick={onBookNow}

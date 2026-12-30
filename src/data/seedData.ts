@@ -316,7 +316,7 @@ export const SEED_REVIEWS: Review[] = [
     travelerType: 'Retired couple',
     rating: 5,
     comment:
-      'Having the interface in Japanese and renting a super-clean automatic scooter right from the courtyard made our week in Ubud effortless.',
+      'Having clear English and Indonesian info and renting a super-clean automatic scooter right from the courtyard made our week in Ubud effortless.',
   },
   {
     id: 'rev-amelia-putri',

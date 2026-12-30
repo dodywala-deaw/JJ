@@ -1,5 +1,5 @@
 import { useEffect, useRef, useState, type FormEvent } from 'react';
-import { MessageCircle, Send, X } from 'lucide-react';
+import { Send, X } from 'lucide-react';
 import {
   addDoc,
   collection,
@@ -17,6 +17,8 @@ import type { SupportMessage } from '../types/hostel';
 import type { TranslationDict } from '../data/translations';
 
 interface SupportChatWidgetProps {
+  open: boolean;
+  onClose: () => void;
   t: TranslationDict;
   user: User | null;
   phoneDisplay: string;
@@ -29,8 +31,14 @@ interface LocalReply {
   text: string;
 }
 
-export function SupportChatWidget({ t, user, phoneDisplay, onSignIn }: SupportChatWidgetProps) {
-  const [open, setOpen] = useState(false);
+export function SupportChatWidget({
+  open,
+  onClose,
+  t,
+  user,
+  phoneDisplay,
+  onSignIn,
+}: SupportChatWidgetProps) {
   const [draft, setDraft] = useState('');
   const [sending, setSending] = useState(false);
   const [localReplies, setLocalReplies] = useState<LocalReply[]>([]);
@@ -130,39 +138,42 @@ export function SupportChatWidget({ t, user, phoneDisplay, onSignIn }: SupportCh
     }
   };
 
+  if (!open) {
+    return null;
+  }
+
   return (
-    <div className="fixed bottom-4 right-4 z-40">
-      {open ? (
-        <div
-          role="dialog"
-          aria-label={t.chat.title}
-          className="w-[calc(100vw-2rem)] sm:w-[360px] h-[470px] max-h-[75vh] bg-white border border-[#DCE4DE] rounded-2xl shadow-2xl flex flex-col overflow-hidden"
-        >
-          <div className="bg-[#14532D] text-white px-4 py-3.5 flex items-center justify-between gap-3">
-            <div>
-              <h3 className="font-display text-base font-semibold leading-tight">{t.chat.title}</h3>
-              <p className="text-xs text-[#DCE8DF]">{t.chat.subtitle}</p>
-            </div>
-            <div className="flex items-center gap-1.5">
-              <a
-                href={`https://wa.me/${phoneDisplay.replace(/\D/g, '')}`}
-                target="_blank"
-                rel="noopener noreferrer"
-                aria-label="WhatsApp"
-                className="inline-flex items-center gap-1 px-2.5 py-1 rounded-lg bg-white/15 text-[11px] font-medium text-white hover:bg-white/25 transition-colors whitespace-nowrap"
-              >
-                WhatsApp
-              </a>
-              <button
-                type="button"
-                onClick={() => setOpen(false)}
-                aria-label="Close chat"
-                className="p-1.5 rounded-lg hover:bg-white/15 transition-colors"
-              >
-                <X className="w-4 h-4" />
-              </button>
-            </div>
+    <div className="fixed top-[72px] right-4 z-50">
+      <div
+        role="dialog"
+        aria-label={t.chat.title}
+        className="w-[calc(100vw-2rem)] sm:w-[360px] h-[470px] max-h-[calc(100vh-96px)] bg-white border border-[#DCE4DE] rounded-2xl shadow-2xl flex flex-col overflow-hidden"
+      >
+        <div className="bg-[#14532D] text-white px-4 py-3.5 flex items-center justify-between gap-3">
+          <div>
+            <h3 className="font-display text-base font-semibold leading-tight">{t.chat.title}</h3>
+            <p className="text-xs text-[#DCE8DF]">{t.chat.subtitle}</p>
           </div>
+          <div className="flex items-center gap-1.5">
+            <a
+              href={`https://wa.me/${phoneDisplay.replace(/\D/g, '')}`}
+              target="_blank"
+              rel="noopener noreferrer"
+              aria-label="WhatsApp"
+              className="inline-flex items-center gap-1 px-2.5 py-1 rounded-lg bg-white/15 text-[11px] font-medium text-white hover:bg-white/25 transition-colors whitespace-nowrap"
+            >
+              WhatsApp
+            </a>
+            <button
+              type="button"
+              onClick={onClose}
+              aria-label="Close chat"
+              className="p-1.5 rounded-lg hover:bg-white/15 transition-colors"
+            >
+              <X className="w-4 h-4" />
+            </button>
+          </div>
+        </div>
 
           <div className="flex-1 overflow-y-auto p-4 space-y-3 bg-[#F5F7F4]">
             <div className="bg-white border border-[#DCE4DE] rounded-xl px-3.5 py-2.5 text-xs text-[#14231B] leading-relaxed">
@@ -255,18 +266,7 @@ export function SupportChatWidget({ t, user, phoneDisplay, onSignIn }: SupportCh
               <Send className="w-4 h-4" />
             </button>
           </form>
-        </div>
-      ) : (
-        <button
-          type="button"
-          onClick={() => setOpen(true)}
-          aria-label={t.chat.openLabel}
-          className="inline-flex items-center gap-2 px-4 py-2.5 rounded-full bg-[#14532D] text-white text-sm font-medium shadow-lg hover:bg-[#166534] transition-colors min-h-[44px]"
-        >
-          <MessageCircle className="w-4 h-4 text-[#FBBF24]" aria-hidden="true" />
-          <span className="whitespace-nowrap">{t.chat.openLabel}</span>
-        </button>
-      )}
+      </div>
     </div>
   );
 }
