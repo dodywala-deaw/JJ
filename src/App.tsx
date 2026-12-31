@@ -1156,9 +1156,7 @@ export default function App() {
             <div className="pt-8 flex flex-col md:flex-row md:items-end md:justify-between gap-6">
               <div>
                 <p className="text-sm text-[#C7D7CC] leading-relaxed mb-2">{t.footer.address}</p>
-                <p className="text-xs text-[#A8BFAF]">
-                  {settings.deskHours} · {settings.phoneDisplay}
-                </p>
+                <p className="text-xs text-[#A8BFAF]">{settings.deskHours}</p>
                 <p className="text-xs text-[#A8BFAF] mt-1">{settings.shuttleNote}</p>
                 <div className="flex flex-wrap items-center gap-4 mt-4">
                   <a

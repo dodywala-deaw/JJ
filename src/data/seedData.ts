@@ -97,7 +97,7 @@ export const SEED_STAYS: Stay[] = [
     availableUnits: 2,
     totalUnits: 3,
     imageKey: 'hero',
-    highlights: 'Sleeps 4 · Terrace views · All-ages welcome',
+    highlights: 'Sleeps 4 · Terrace views',
   },
 ];
 

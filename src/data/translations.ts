@@ -167,7 +167,7 @@ export const TRANSLATIONS: Record<Locale, TranslationDict> = {
       myBookings: 'My bookings',
     },
     hero: {
-      kicker: 'Ubud, Bali · All ages welcome',
+      kicker: 'Ubud, Bali',
       title: 'Lush rice terraces, warm company, and Bali made easy.',
       subtitle:
         'Stay in handcrafted teak pods or quiet family rooms, join small guided excursions, and roll out on spotless scooters right from our sunlit courtyard.',
@@ -319,7 +319,7 @@ export const TRANSLATIONS: Record<Locale, TranslationDict> = {
       myBookings: 'Pesanan saya',
     },
     hero: {
-      kicker: 'Ubud, Bali · Ramah semua usia',
+      kicker: 'Ubud, Bali',
       title: 'Sawah hijau asri, suasana hangat, dan liburan Bali yang mudah.',
       subtitle:
         'Menginap di pod kayu jati atau kamar keluarga yang tenang, ikut tur lokal berjadwal langsung, dan sewa skuter terawat dari halaman kami.',
