@@ -584,13 +584,48 @@ export function BookingModal({
                     : 'Demo Booking Is By Request'}
                 </h3>
                 <p className="text-sm text-[#4A5E52] leading-relaxed max-w-sm mx-auto">
-                  {demoState === 'expired'
-                    ? 'Your 1-hour demo access pass has ended. Reach out via deawdigital.com to unlock another session.'
-                    : demoState === 'limit'
-                    ? `You have used all ${demoPass?.maxBookings || 5} test bookings allowed for this 1-hour demo pass.`
-                    : demoState === 'revoked'
-                    ? 'Your demo booking access is currently paused. Reach out via deawdigital.com if you need access again.'
-                    : 'You can explore every page freely. To test the live booking flow, request a 1-hour demo pass (up to 5 bookings) via deawdigital.com.'}
+                  {demoState === 'expired' ? (
+                    <>
+                      Your 1-hour demo access pass has ended. Reach out via{' '}
+                      <a
+                        href="https://deawdigital.com/#contact"
+                        target="_blank"
+                        rel="noopener noreferrer"
+                        className="font-medium text-[#14532D] underline underline-offset-2 hover:text-[#166534]"
+                      >
+                        deawdigital.com
+                      </a>{' '}
+                      to unlock another session.
+                    </>
+                  ) : demoState === 'limit' ? (
+                    `You have used all ${demoPass?.maxBookings || 5} test bookings allowed for this 1-hour demo pass.`
+                  ) : demoState === 'revoked' ? (
+                    <>
+                      Your demo booking access is currently paused. Reach out via{' '}
+                      <a
+                        href="https://deawdigital.com/#contact"
+                        target="_blank"
+                        rel="noopener noreferrer"
+                        className="font-medium text-[#14532D] underline underline-offset-2 hover:text-[#166534]"
+                      >
+                        deawdigital.com
+                      </a>{' '}
+                      if you need access again.
+                    </>
+                  ) : (
+                    <>
+                      You can explore every page freely. To test the live booking flow, request a 1-hour demo pass (up to 5 bookings) via{' '}
+                      <a
+                        href="https://deawdigital.com/#contact"
+                        target="_blank"
+                        rel="noopener noreferrer"
+                        className="font-medium text-[#14532D] underline underline-offset-2 hover:text-[#166534]"
+                      >
+                        deawdigital.com
+                      </a>
+                      .
+                    </>
+                  )}
                 </p>
               </div>
               <div className="rounded-xl border border-[#DCE4DE] bg-[#F5F7F4] px-4 py-3 text-xs text-[#364A3E]">
